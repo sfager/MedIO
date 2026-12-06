@@ -123,6 +123,8 @@ Every optional behaviour is set per partner (and can be overridden per feed), so
 
 **Pluggable parser** — the library depends only on `IHl7Parser`. The core package ships `MshOnlyParser`; `MedIO.Mllp.Parsers.NHapi` is a separate package so NHapi isn't a forced dependency. Customers register their own with `builder.AddHl7Parser<MyParser>("name")`.
 
+**Enhanced acknowledgements, deferred ACK and Release 2** (ADR 0015) — with `AckMode: Enhanced`, a message that sets MSH-15 or MSH-16 gets a commit ACK (`CA`/`CE`/`CR`, after parse, dedupe and store) and an application ACK (`AA`/`AE`/`AR`, from the handler), each gated by `AL`/`NE`/`SU`/`ER`; a blank field means `NE`, and both blank means one original ACK. A handler may return `Defer()` and send the application ACK later through `MllpMessage.DeferredAck`. With `MllpRelease2: true` the server first sends a one-byte transport ACK (0x06) or NAK (0x15) frame; this is our reading of the spec and unverified against a partner. The client waits for what MSH-15/16 `AL` asks for and refuses `SU`/`ER`. The NHapi adapter gives handlers an `IMessage` in `MllpMessage.Parsed`.
+
 ```csharp
 public interface IHl7Parser
 {

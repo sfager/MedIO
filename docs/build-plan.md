@@ -93,9 +93,9 @@ Add store-and-forward and duplicate handling. Depends on the Phase 2 server, bec
 
 Opt-in features no current partner needs on day one. Can run alongside Phases 3–4, or slip past v1.0 without blocking it.
 
-- [ ] Enhanced acknowledgement mode: `CA`/`CE`/`CR` driven by MSH-15, deferred application ACK by MSH-16
-- [ ] MLLP Release 2 commit ACK/NAK, off by default
-- [ ] `MedIO.Mllp.Parsers.NHapi` adapter implementing `IHl7Parser`
+- [x] Enhanced acknowledgement mode: `CA`/`CE`/`CR` driven by MSH-15, deferred application ACK by MSH-16
+- [x] MLLP Release 2 commit ACK/NAK, off by default
+- [x] `MedIO.Mllp.Parsers.NHapi` adapter implementing `IHl7Parser`
 
 **Exit criteria:** each feature passes integration tests with the setting on and off; the default path is unchanged.
 
