@@ -24,7 +24,13 @@ internal static class Hl7Encodings
     /// <returns><see langword="false"/> when MSH-18 names an encoding this library does not support.</returns>
     public static bool TryResolve(ReadOnlySpan<byte> rawMessage, MessageEncoding fallback, out Encoding encoding)
     {
-        var characterSet = ReadCharacterSet(rawMessage);
+        return TryMap(ReadCharacterSet(rawMessage), fallback, out encoding);
+    }
+
+    /// <summary>Maps an MSH-18 value (or blank) to an encoding, falling back to <paramref name="fallback"/> when blank.</summary>
+    /// <returns><see langword="false"/> when the value names an unsupported encoding.</returns>
+    public static bool TryMap(string? characterSet, MessageEncoding fallback, out Encoding encoding)
+    {
         if (string.IsNullOrWhiteSpace(characterSet))
         {
             encoding = Get(fallback);

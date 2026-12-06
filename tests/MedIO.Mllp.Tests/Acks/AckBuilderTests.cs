@@ -178,6 +178,15 @@ public class AckBuilderTests
     }
 
     [Test]
+    [TestCase(AckCode.CA)]
+    [TestCase(AckCode.CE)]
+    [TestCase(AckCode.CR)]
+    public void Build_EnhancedModeCode_ThrowsUntilEnhancedModeExists(AckCode code)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Builder().Build(Request(), code, AckError.ApplicationInternalError));
+    }
+
+    [Test]
     public void Build_UndefinedCode_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => Builder().Build(Request(), (AckCode)42));

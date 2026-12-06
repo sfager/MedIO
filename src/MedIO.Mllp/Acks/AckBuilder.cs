@@ -29,7 +29,7 @@ internal sealed class AckBuilder
     public string Build(Hl7Header request, AckCode code, AckError? error = null)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!Enum.IsDefined(code))
+        if (code is not (AckCode.AA or AckCode.AE or AckCode.AR))
         {
             throw new ArgumentOutOfRangeException(nameof(code));
         }

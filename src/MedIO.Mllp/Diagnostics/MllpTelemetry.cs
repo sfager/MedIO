@@ -5,17 +5,58 @@ namespace MedIO.Mllp.Diagnostics;
 
 /// <summary>
 /// The <c>MedIO.Mllp</c> meter and activity source. Hosts subscribe to <see cref="Name"/> in OpenTelemetry.
-/// Instruments are added by the phase that needs them (see <c>docs/design.md</c>, Metrics).
 /// </summary>
-/// <remarks>Instruments and tags must never carry message bodies or other PHI.</remarks>
+/// <remarks>Tags carry partner, feed and ACK code only. Instruments and spans must never carry message bodies or other PHI.</remarks>
 public static class MllpTelemetry
 {
     /// <summary>The name of both the meter and the activity source.</summary>
     public const string Name = "MedIO.Mllp";
 
-    /// <summary>The meter for all <c>mllp.*</c> instruments.</summary>
+    /// <summary>Tag: the partner name.</summary>
+    public const string PartnerTag = "mllp.partner";
+
+    /// <summary>Tag: the feed name.</summary>
+    public const string FeedTag = "mllp.feed";
+
+    /// <summary>Tag: the ACK code (<c>AA</c>, <c>AE</c>, <c>AR</c>, ...).</summary>
+    public const string AckCodeTag = "mllp.ack.code";
+
+    /// <summary>Tag: why a framing error happened (<c>oversize</c>, <c>malformed</c>, <c>truncated</c>, <c>junk</c>).</summary>
+    public const string ReasonTag = "mllp.reason";
+
     internal static readonly Meter Meter = new(Name);
 
-    /// <summary>The source for one span per message, linked across services by MSH-10.</summary>
     internal static readonly ActivitySource ActivitySource = new(Name);
+
+    internal static readonly Counter<long> MessagesReceived =
+        Meter.CreateCounter<long>("mllp.messages.received", "{message}", "HL7 messages received by the server and routed to a feed.");
+
+    internal static readonly Counter<long> AcksSent =
+        Meter.CreateCounter<long>("mllp.acks.sent", "{ack}", "ACKs written by the server, by ACK code.");
+
+    internal static readonly Histogram<double> HandlerDuration =
+        Meter.CreateHistogram<double>("mllp.handler.duration", "s", "Time spent in the message handler.");
+
+    internal static readonly UpDownCounter<long> ActiveConnections =
+        Meter.CreateUpDownCounter<long>("mllp.connections.active", "{connection}", "Open server connections.");
+
+    internal static readonly Counter<long> RejectedConnections =
+        Meter.CreateCounter<long>("mllp.connections.rejected", "{connection}", "Connections closed at once because MaxConnections was reached.");
+
+    internal static readonly Counter<long> FramingErrors =
+        Meter.CreateCounter<long>("mllp.framing.errors", "{error}", "Frames dropped or connections closed because of MLLP framing problems.");
+
+    internal static readonly Counter<long> MessagesSent =
+        Meter.CreateCounter<long>("mllp.messages.sent", "{message}", "HL7 messages sent by the client and acknowledged, by ACK code.");
+
+    internal static readonly Histogram<double> AckDuration =
+        Meter.CreateHistogram<double>("mllp.ack.duration", "s", "Client round trip from first byte written to ACK read.");
+
+    internal static readonly Counter<long> Retries =
+        Meter.CreateCounter<long>("mllp.retries", "{retry}", "Client send attempts repeated after a failure or AR/CR.");
+
+    internal static readonly Counter<long> Reconnects =
+        Meter.CreateCounter<long>("mllp.reconnects", "{connection}", "Client connections opened after a previous one was lost or closed.");
+
+    internal static TagList Tags(string partner, string feed) => new() { { PartnerTag, partner }, { FeedTag, feed } };
 }
