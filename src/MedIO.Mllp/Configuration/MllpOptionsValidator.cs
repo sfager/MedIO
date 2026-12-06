@@ -1,0 +1,161 @@
+using Microsoft.Extensions.Options;
+
+namespace MedIO.Mllp.Configuration;
+
+/// <summary>Validates <see cref="MllpOptions"/> at startup and reports every problem at once, each naming its partner and feed.</summary>
+internal sealed class MllpOptionsValidator : IValidateOptions<MllpOptions>
+{
+    private const string Root = MllpOptions.SectionName;
+
+    public ValidateOptionsResult Validate(string? name, MllpOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var failures = new List<string>();
+
+        if (options.MaxConnections <= 0)
+        {
+            failures.Add($"{Root}:MaxConnections must be greater than 0.");
+        }
+
+        Positive(failures, Root, nameof(options.ShutdownGracePeriod), options.ShutdownGracePeriod);
+        Positive(failures, Root, nameof(options.CertificateRefreshInterval), options.CertificateRefreshInterval);
+        Positive(failures, Root, nameof(options.DedupeWindow), options.DedupeWindow);
+
+        var validPresets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (presetName, preset) in options.Presets)
+        {
+            var path = $"{Root}:Presets:{presetName}";
+            var before = failures.Count;
+            if (MllpPresets.BuiltIn.ContainsKey(presetName))
+            {
+                failures.Add($"{path}: '{presetName}' is the name of a built-in preset; choose another name.");
+            }
+
+            ValidateLayer(failures, path, preset);
+            if (failures.Count == before)
+            {
+                validPresets.Add(presetName);
+            }
+        }
+
+        foreach (var (partnerName, partner) in options.Partners)
+        {
+            var partnerPath = $"{Root}:Partners:{partnerName}";
+            var partnerBefore = failures.Count;
+            if (string.IsNullOrWhiteSpace(partnerName))
+            {
+                failures.Add($"{Root}:Partners: a partner name is blank.");
+            }
+
+            ValidateLayer(failures, partnerPath, partner);
+            var partnerValid = failures.Count == partnerBefore;
+
+            foreach (var (feedName, feed) in partner.Feeds)
+            {
+                var path = $"{partnerPath}:Feeds:{feedName}";
+                var before = failures.Count;
+                if (string.IsNullOrWhiteSpace(feedName))
+                {
+                    failures.Add($"{partnerPath}:Feeds: a feed name is blank.");
+                }
+
+                ValidateLayer(failures, path, feed);
+
+                var presetName = string.IsNullOrWhiteSpace(feed.Preset) ? MllpPresets.Custom : feed.Preset;
+                var presetFound = MllpSettingsResolver.TryFindPreset(options, presetName, out var canonical, out _);
+                if (!presetFound)
+                {
+                    failures.Add($"{path}:Preset names an unknown preset '{presetName}'.");
+                }
+
+                var presetValid = presetFound && (MllpPresets.BuiltIn.ContainsKey(canonical) || validPresets.Contains(canonical));
+                if (partnerValid && presetValid && failures.Count == before)
+                {
+                    ValidateResolved(failures, path, MllpSettingsResolver.Resolve(options, partnerName, feedName));
+                }
+            }
+        }
+
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+
+    /// <summary>Checks each value that is set in one layer, on its own.</summary>
+    private static void ValidateLayer(List<string> failures, string path, MllpSettings s)
+    {
+        if (s.Endpoint is not null && !MllpEndpoint.TryParse(s.Endpoint, out _))
+        {
+            failures.Add($"{path}:Endpoint '{s.Endpoint}' is not a valid host or host:port (port 1-65535).");
+        }
+
+        Defined(failures, path, nameof(s.Transport), s.Transport);
+        Defined(failures, path, nameof(s.AckMode), s.AckMode);
+        Defined(failures, path, nameof(s.Encoding), s.Encoding);
+        Defined(failures, path, nameof(s.PartitionKey), s.PartitionKey);
+
+        if (s.Connections is < 1 or > 3)
+        {
+            failures.Add($"{path}:Connections must be between 1 and 3 (was {s.Connections}).");
+        }
+
+        if (s.MaxMessageBytes is <= 0)
+        {
+            failures.Add($"{path}:MaxMessageBytes must be greater than 0 (was {s.MaxMessageBytes}).");
+        }
+
+        if (s.MaxRetries is < 0)
+        {
+            failures.Add($"{path}:MaxRetries cannot be negative (was {s.MaxRetries}).");
+        }
+
+        Positive(failures, path, nameof(s.HandlerTimeout), s.HandlerTimeout);
+        Positive(failures, path, nameof(s.IdleReadTimeout), s.IdleReadTimeout);
+        Positive(failures, path, nameof(s.ConnectTimeout), s.ConnectTimeout);
+        Positive(failures, path, nameof(s.AckTimeout), s.AckTimeout);
+
+        if (s.Parser is { } parser && string.IsNullOrWhiteSpace(parser))
+        {
+            failures.Add($"{path}:Parser cannot be blank.");
+        }
+
+        if (s.Store is { } store && string.IsNullOrWhiteSpace(store))
+        {
+            failures.Add($"{path}:Store cannot be blank; use 'None' for no store.");
+        }
+    }
+
+    /// <summary>Checks the combinations that only make sense once all layers are merged.</summary>
+    private static void ValidateResolved(List<string> failures, string path, MllpFeedSettings s)
+    {
+        if (s.Transport == MllpTransport.PlainTcp && !s.AllowPlainTcp)
+        {
+            failures.Add($"{path}:Transport is PlainTcp, which also needs AllowPlainTcp: true.");
+        }
+
+        if (s.Transport == MllpTransport.MutualTls && string.IsNullOrWhiteSpace(s.CertificateRef))
+        {
+            failures.Add($"{path}:Transport is MutualTls, which needs a CertificateRef.");
+        }
+
+        if (s.Connections > 1 && s.PartitionKey == PartitionKeyField.None)
+        {
+            failures.Add($"{path}:PartitionKey is None, so Connections must be 1 (was {s.Connections}); several connections need a key to keep related messages in order.");
+        }
+    }
+
+    private static void Positive(List<string> failures, string path, string property, TimeSpan? value)
+    {
+        if (value is { } v && v <= TimeSpan.Zero)
+        {
+            failures.Add($"{path}:{property} must be greater than zero (was {v}).");
+        }
+    }
+
+    private static void Defined<TEnum>(List<string> failures, string path, string property, TEnum? value)
+        where TEnum : struct, Enum
+    {
+        if (value is { } v && !Enum.IsDefined(v))
+        {
+            failures.Add($"{path}:{property} has an undefined value.");
+        }
+    }
+}

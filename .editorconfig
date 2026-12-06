@@ -64,3 +64,4 @@ dotnet_diagnostic.CA1848.severity = suggestion  # LoggerMessage delegates
 [tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none        # allow Method_Scenario_Result test names
 dotnet_naming_rule.async_methods_end_in_async.severity = none
+dotnet_diagnostic.CA1861.severity = none        # constant arrays in assertions are fine

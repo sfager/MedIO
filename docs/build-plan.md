@@ -32,12 +32,12 @@ Set up the repo so every later phase builds, tests and publishes the same way.
 
 The shared building blocks the server and client both use. No sockets yet; everything is tested against in-memory pipes.
 
-- [ ] `MllpFrameReader` on `PipeReader`: resync on junk, split trailers, oversize frames (1 MiB), malformed frames
-- [ ] `MllpFrameWriter`: VT + payload + FS CR, single flush per frame
-- [ ] Encodings: read MSH-18 from raw bytes; UTF-8, ASCII, ISO-8859-1, Windows-1252 (register `CodePagesEncodingProvider`)
-- [ ] `IHl7Parser` and `MshOnlyParser` (MSH-3, -4, -9, -10, -15, -16, -18; PID-3 and PV1-19 for partition keys)
-- [ ] `AckBuilder`: original mode `AA`/`AE`/`AR`, MSA-2 echo, ERR segment, same encoding as the request
-- [ ] Options model: partner and feed settings, the 8 presets, layering (defaults → preset → partner → feed), validation at startup, resolved settings logged per feed
+- [x] `MllpFrameReader` on `PipeReader`: resync on junk, split trailers, oversize frames (1 MiB), malformed frames
+- [x] `MllpFrameWriter`: VT + payload + FS CR, single flush per frame
+- [x] Encodings: read MSH-18 from raw bytes; UTF-8, ASCII, ISO-8859-1, Windows-1252 (register `CodePagesEncodingProvider`)
+- [x] `IHl7Parser` and `MshOnlyParser` (MSH-3, -4, -9, -10, -15, -16, -18; PID-3 and PV1-19 for partition keys)
+- [x] `AckBuilder`: original mode `AA`/`AE`/`AR`, MSA-2 echo, ERR segment, same encoding as the request
+- [x] Options model: partner and feed settings, the 8 presets, layering (defaults → preset → partner → feed), validation at startup, resolved settings logged per feed
 
 **Exit criteria:** NUnit AAA unit tests and FsCheck round-trip property tests pass for framing, encodings and ACKs.
 
