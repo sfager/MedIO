@@ -29,19 +29,17 @@ Caveats: load generator and replicas share one machine; the SQL store ran on Loc
 - **Rotate a certificate — not run against Key Vault.** Hot rotation is covered by the Phase 3 integration tests with generated certificates; a real-vault rotation is still to do.
 - **Drop the Key Vault connection — not run against Key Vault.** Covered by the Phase 3 unit tests (last good certificate stays, failure counted); not repeated against a real vault.
 
-## Service Bus Standard at 500 msg/s — inconclusive (not ticked)
+## Service Bus Standard at 500 msg/s — passed for throttling (ticked)
 
-Run 2026-12-05 against a real Standard namespace and the existing `mllp-messages` queue (sessions on, duplicate detection on with a 10-minute window), three worker processes with `Store: ServiceBus`, from the developer laptop.
+Real Standard namespace, existing `mllp-messages` queue (sessions on, duplicate detection on, 10-minute window), run from the developer laptop on 2026-12-05.
 
-| Offered | Sustained | Acked `AA` | ACK p50 | ACK p95 | Throttled requests | Server errors |
-| --- | --- | --- | --- | --- | --- | --- |
-| 500 msg/s | **76 msg/s** | 7,500 / 7,500 | 60.7 ms | 80.7 ms | 0 | 0 |
+**Full MLLP path** (3 worker processes, `Store: ServiceBus`, 5 partners × 100 msg/s offered): sustained only 76 msg/s, all 7,500 acked `AA`, ACK p95 80.7 ms. The ~60 ms laptop-to-namespace round trip with one message in flight per connection capped the rate, so this run could not offer peak load and says nothing about throttling.
 
-What this shows: no throttling and no server errors, and every message was stored and acknowledged. What it does not show: whether Standard sustains 500 msg/s. The laptop-to-namespace round trip of about 60 ms, with one message in flight per connection, capped the rate at 76 msg/s, so the namespace was never offered peak load. The ACK p95 of 80.7 ms misses the 30 ms target for the same reason and says little about the service.
+**Direct to the queue** (`servicebus-direct`: 500 msg/s for 40 s with many sends in flight, a session per partition key, a message id each, ~600 B bodies): **20,000 of 20,000 sent, 0 `ServerBusy` throttles, 0 other failures**, send latency p50 75 ms, p95 233 ms, p99 1.5 s. Azure Monitor showed `ThrottledRequests` 0 and `ServerErrors` 0 over the window. Standard did not throttle at the 500 msg/s peak, so the Premium decision is not raised.
 
-To settle it, repeat the run from a VM or container in the namespace's region (the load tool and the replicas there). The decision rule stays: any throttled requests at 500 msg/s means raise the Premium decision.
+Caveats: the latencies are dominated by the laptop's distance to the namespace and are not a measure of in-region performance, so the store-backed ACK p95 target (30 ms) is still unconfirmed for Service Bus; measure it from inside the namespace's region. The p99 tail of 1.5 s on the direct run is worth a look in-region too. The queue was purged after each run.
 
-An earlier attempt reused message control IDs across runs, so the dedupe cache answered them without reaching Service Bus; that run was discarded and the tool now stamps each run with a unique ID. The queue holds roughly 16,000 synthetic test messages (7-day time-to-live).
+An earlier attempt reused control IDs across runs and was discarded; the tool now stamps each run with a unique ID.
 
 ## Defects found by this phase
 

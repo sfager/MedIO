@@ -12,6 +12,8 @@ switch (command)
         return await Load.RunAsync(args[1].Split(',').Select(int.Parse).ToArray(), args.Length > 2 ? int.Parse(args[2]) : 5, args.Length > 3 ? int.Parse(args[3]) : 100, TimeSpan.FromSeconds(args.Length > 4 ? int.Parse(args[4]) : 60), args.Length > 5 ? double.Parse(args[5]) : 10);
     case "purge-servicebus":
         return await PurgeServiceBus.RunAsync(args[1], args[2]);
+    case "servicebus-direct":
+        return await ServiceBusDirect.RunAsync(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]));
     default:
         Console.WriteLine("commands: interop [mirthApiUrl] [hostFromContainer]");
         return 2;
