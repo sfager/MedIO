@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Shares the MedIO.Mllp duplicate-detection cache between replicas through Azure Cache for Redis.</Description>
+    <RootNamespace>MedIO.Mllp.Dedupe.Redis</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MedIO.Mllp\MedIO.Mllp.csproj" />
+  </ItemGroup>
+
+</Project>

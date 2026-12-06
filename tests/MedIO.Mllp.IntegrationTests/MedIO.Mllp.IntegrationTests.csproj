@@ -8,6 +8,7 @@
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Caching.Memory" />
+    <PackageReference Include="Testcontainers.Redis" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
@@ -20,6 +21,7 @@
     <ProjectReference Include="..\..\src\MedIO.Mllp\MedIO.Mllp.csproj" />
     <ProjectReference Include="..\..\src\MedIO.Mllp.KeyVault\MedIO.Mllp.KeyVault.csproj" />
     <ProjectReference Include="..\..\src\MedIO.Mllp.Stores.Sql\MedIO.Mllp.Stores.Sql.csproj" />
+    <ProjectReference Include="..\..\src\MedIO.Mllp.Dedupe.Redis\MedIO.Mllp.Dedupe.Redis.csproj" />
     <ProjectReference Include="..\..\src\MedIO.Mllp.Stores.ServiceBus\MedIO.Mllp.Stores.ServiceBus.csproj" />
   </ItemGroup>
 
