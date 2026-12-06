@@ -11,7 +11,10 @@ public readonly record struct MllpEndpoint(string Host, int Port)
     public const int DefaultPort = 2575;
 
     /// <summary>Parses <c>host</c>, <c>host:port</c>, <c>[ipv6]</c> or <c>[ipv6]:port</c>.</summary>
-    public static bool TryParse(string? text, out MllpEndpoint endpoint)
+    public static bool TryParse(string? text, out MllpEndpoint endpoint) => TryParse(text, allowEphemeralPort: false, out endpoint);
+
+    /// <summary>Parses an endpoint; with <paramref name="allowEphemeralPort"/>, port 0 is accepted and means an OS-assigned port (server listeners, tests).</summary>
+    public static bool TryParse(string? text, bool allowEphemeralPort, out MllpEndpoint endpoint)
     {
         endpoint = default;
         if (string.IsNullOrWhiteSpace(text))
@@ -64,7 +67,7 @@ public readonly record struct MllpEndpoint(string Host, int Port)
 
         var port = DefaultPort;
         if (portText is not null
-            && (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out port) || port is < 1 or > 65535))
+            && (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out port) || port < (allowEphemeralPort ? 0 : 1) || port > 65535))
         {
             return false;
         }

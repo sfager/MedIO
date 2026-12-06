@@ -20,6 +20,15 @@ public sealed record MllpFeedSettings
     /// <summary>The endpoint, if configured.</summary>
     public MllpEndpoint? Endpoint { get; init; }
 
+    /// <summary>Server: the address bound for this feed, if it is served.</summary>
+    public MllpEndpoint? Listen { get; init; }
+
+    /// <summary>Server: expected MSH-3 on a shared port, or <see langword="null"/> for any.</summary>
+    public string? SendingApplication { get; init; }
+
+    /// <summary>Server: expected MSH-4 on a shared port, or <see langword="null"/> for any.</summary>
+    public string? SendingFacility { get; init; }
+
     /// <summary>How the link is secured.</summary>
     public required MllpTransport Transport { get; init; }
 
@@ -65,6 +74,9 @@ public sealed record MllpFeedSettings
     /// <summary>Client connect timeout.</summary>
     public required TimeSpan ConnectTimeout { get; init; }
 
+    /// <summary>Client write timeout.</summary>
+    public required TimeSpan SendTimeout { get; init; }
+
     /// <summary>Client ACK timeout.</summary>
     public required TimeSpan AckTimeout { get; init; }
 
@@ -77,7 +89,7 @@ public sealed record MllpFeedSettings
     /// <summary>One line listing the effective values, for the startup log. It contains configuration only, never message data.</summary>
     public string Describe() => string.Create(
         CultureInfo.InvariantCulture,
-        $"Preset={PresetName} Endpoint={(Endpoint is { } e ? e.ToString() : "none")} Transport={Transport} AckMode={AckMode} MllpRelease2={MllpRelease2} "
+        $"Preset={PresetName} Endpoint={(Endpoint is { } e ? e.ToString() : "none")} Listen={(Listen is { } l ? l.ToString() : "none")} SendingApplication={SendingApplication ?? "any"} SendingFacility={SendingFacility ?? "any"} Transport={Transport} AckMode={AckMode} MllpRelease2={MllpRelease2} "
         + $"Parser={Parser} Store={Store} Encoding={Encoding} PartitionKey={PartitionKey} Connections={Connections} MaxMessageBytes={MaxMessageBytes} "
-        + $"HandlerTimeout={HandlerTimeout} IdleReadTimeout={IdleReadTimeout} ConnectTimeout={ConnectTimeout} AckTimeout={AckTimeout} MaxRetries={MaxRetries}");
+        + $"HandlerTimeout={HandlerTimeout} IdleReadTimeout={IdleReadTimeout} ConnectTimeout={ConnectTimeout} AckTimeout={AckTimeout} SendTimeout={SendTimeout} MaxRetries={MaxRetries}");
 }

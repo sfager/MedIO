@@ -73,6 +73,14 @@ internal static class MllpSettingsResolver
                 : throw new InvalidOperationException($"Feed '{partnerName}/{feedName}' has an invalid endpoint.");
         }
 
+        MllpEndpoint? listen = null;
+        if (merged.Listen is not null)
+        {
+            listen = MllpEndpoint.TryParse(merged.Listen, allowEphemeralPort: true, out var parsedListen)
+                ? parsedListen
+                : throw new InvalidOperationException($"Feed '{partnerName}/{feedName}' has an invalid listen endpoint.");
+        }
+
         return new MllpFeedSettings
         {
             PartnerName = partnerName,
@@ -80,6 +88,9 @@ internal static class MllpSettingsResolver
             PresetName = canonicalPreset,
             MessageTypes = preset.MessageTypes.Count == 0 ? ["*"] : [.. preset.MessageTypes],
             Endpoint = endpoint,
+            Listen = listen,
+            SendingApplication = merged.SendingApplication,
+            SendingFacility = merged.SendingFacility,
             Transport = merged.Transport!.Value,
             AllowPlainTcp = merged.AllowPlainTcp!.Value,
             CertificateRef = merged.CertificateRef,
@@ -96,6 +107,7 @@ internal static class MllpSettingsResolver
             IdleReadTimeout = merged.IdleReadTimeout!.Value,
             ConnectTimeout = merged.ConnectTimeout!.Value,
             AckTimeout = merged.AckTimeout!.Value,
+            SendTimeout = merged.SendTimeout!.Value,
             MaxRetries = merged.MaxRetries!.Value,
         };
     }

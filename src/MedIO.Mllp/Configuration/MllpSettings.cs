@@ -9,6 +9,15 @@ public class MllpSettings
     /// <summary>Remote (client) or listening (server) endpoint as <c>host:port</c>; the port defaults to 2575.</summary>
     public string? Endpoint { get; set; }
 
+    /// <summary>Server: the address to bind as <c>host:port</c>. Feeds with the same value share a listener and port. A feed without it is not served.</summary>
+    public string? Listen { get; set; }
+
+    /// <summary>Server: the MSH-3 value (first component, case-insensitive) a message needs to match this feed on a shared port. Unset means any.</summary>
+    public string? SendingApplication { get; set; }
+
+    /// <summary>Server: the MSH-4 value (first component, case-insensitive) a message needs to match this feed on a shared port. Unset means any.</summary>
+    public string? SendingFacility { get; set; }
+
     /// <summary>How the link is secured. Default <see cref="MllpTransport.Tls"/>.</summary>
     public MllpTransport? Transport { get; set; }
 
@@ -54,6 +63,9 @@ public class MllpSettings
     /// <summary>Client: connect timeout. Default 10 s.</summary>
     public TimeSpan? ConnectTimeout { get; set; }
 
+    /// <summary>Client: how long a write may take. Default 30 s.</summary>
+    public TimeSpan? SendTimeout { get; set; }
+
     /// <summary>Client: how long to wait for an ACK. Default 30 s.</summary>
     public TimeSpan? AckTimeout { get; set; }
 
@@ -78,6 +90,7 @@ public class MllpSettings
         IdleReadTimeout = TimeSpan.FromMinutes(10),
         ConnectTimeout = TimeSpan.FromSeconds(10),
         AckTimeout = TimeSpan.FromSeconds(30),
+        SendTimeout = TimeSpan.FromSeconds(30),
         MaxRetries = 5,
     };
 
@@ -85,6 +98,9 @@ public class MllpSettings
     internal MllpSettings Overlay(MllpSettings top) => new()
     {
         Endpoint = top.Endpoint ?? Endpoint,
+        Listen = top.Listen ?? Listen,
+        SendingApplication = top.SendingApplication ?? SendingApplication,
+        SendingFacility = top.SendingFacility ?? SendingFacility,
         Transport = top.Transport ?? Transport,
         AllowPlainTcp = top.AllowPlainTcp ?? AllowPlainTcp,
         CertificateRef = top.CertificateRef ?? CertificateRef,
@@ -101,6 +117,7 @@ public class MllpSettings
         IdleReadTimeout = top.IdleReadTimeout ?? IdleReadTimeout,
         ConnectTimeout = top.ConnectTimeout ?? ConnectTimeout,
         AckTimeout = top.AckTimeout ?? AckTimeout,
+        SendTimeout = top.SendTimeout ?? SendTimeout,
         MaxRetries = top.MaxRetries ?? MaxRetries,
     };
 }

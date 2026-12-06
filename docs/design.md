@@ -159,6 +159,8 @@ All presets default to `Store: None`, `AckMode: Original` and `Transport: Tls`. 
 
 **Routing inbound messages to a feed** — the server matches each message on MSH-9 (message type), plus MSH-3/MSH-4 (sending application/facility) when a partner shares one port across feeds. A feed can also own its own port. Messages that match no feed get `AR` and a warning log.
 
+`Listen` (host:port) is the address the server binds; feeds with the same `Listen` share a port and a feed with its own `Listen` owns one. `SendingApplication` and `SendingFacility` hold the MSH-3/MSH-4 values a feed expects on a shared port. `Endpoint` is the remote address the client connects to and is not used by the server. Feeds on one `Listen` must agree on `Transport`, `AllowPlainTcp`, `CertificateRef` and `RequireClientCertificate`. When several feeds match, sender constraints win, then an exact type over a code-only type over `*` (ADR 0012).
+
 **Client side** — callers send to a named feed, for example `IMllpClientFactory.Get("LabCorp", "Results")`, which applies that feed's connections and partition key.
 
 ```json
@@ -188,6 +190,7 @@ MLLP has no security of its own, so TLS is on by default. Plain TCP is allowed p
 
 - **TLS** — `SslStream` with TLS 1.2 minimum, TLS 1.3 preferred; let the OS pick cipher suites. Certificates load from Azure Key Vault, never from config files.
 - **Mutual TLS** — optional on the server (`RequireClientCertificate`). Validate the chain, then match the client certificate's subject and issuer against an allowlist per partner.
+- **Certificate seams** — the library gets certificates through `IMllpCertificateProvider` (Key Vault in Phase 3; tests supply generated ones) and judges remote certificates through `IMllpCertificateValidator`, whose default accepts only a fully valid chain and name. The Phase 3 subject/issuer allowlist is a validator.
 - **Network** — restrict inbound sources with NSGs or firewall rules; IP allowlisting in the server is a second layer, not the only one.
 - **PHI** — HL7 payloads contain patient data. Never log message bodies by default; log MSH-9, MSH-10 and sizes only. A redacted debug mode is opt-in and time-limited.
 - **Limits** — `MaxMessageBytes`, `MaxConnections` and an idle read timeout protect against slow or oversized senders.
@@ -250,7 +253,9 @@ All settings bind through `IOptions<T>` from `appsettings.json`, environment var
 
 | Setting | Applies to | Default |
 | --- | --- | --- |
-| `Endpoint` (host:port) | Both | port 2575 (IANA HL7) |
+| `Endpoint` (host:port) | Client | port 2575 (IANA HL7) |
+| `Listen` (host:port) | Server | none; a feed without it is not served |
+| `SendingApplication` / `SendingFacility` | Server | any |
 | `Transport` / `CertificateRef` | Both | `Tls` / required |
 | `RequireClientCertificate` | Server | false |
 | `MaxConnections` | Server | 100 |
@@ -258,7 +263,8 @@ All settings bind through `IOptions<T>` from `appsettings.json`, environment var
 | `HandlerTimeout` | Server | 30 s |
 | `IdleReadTimeout` | Server | 10 min |
 | `ShutdownGracePeriod` | Server | 30 s |
-| `ConnectTimeout` / `AckTimeout` | Client | 10 s / 30 s |
+| `ConnectTimeout` / `AckTimeout` / `SendTimeout` | Client | 10 s / 30 s / 30 s |
+| `RetryBaseDelay` / `RetryMaxDelay` | Client (host-level) | 200 ms / 10 s |
 | `MaxRetries` | Client | 5 |
 | `Encoding` | Both | UTF-8 |
 | `DedupeWindow` | Server | 10 min |

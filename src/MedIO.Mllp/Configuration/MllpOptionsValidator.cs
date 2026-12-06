@@ -20,6 +20,12 @@ internal sealed class MllpOptionsValidator : IValidateOptions<MllpOptions>
         Positive(failures, Root, nameof(options.ShutdownGracePeriod), options.ShutdownGracePeriod);
         Positive(failures, Root, nameof(options.CertificateRefreshInterval), options.CertificateRefreshInterval);
         Positive(failures, Root, nameof(options.DedupeWindow), options.DedupeWindow);
+        Positive(failures, Root, nameof(options.RetryBaseDelay), options.RetryBaseDelay);
+        Positive(failures, Root, nameof(options.RetryMaxDelay), options.RetryMaxDelay);
+        if (options.RetryBaseDelay > options.RetryMaxDelay)
+        {
+            failures.Add($"{Root}:RetryBaseDelay cannot be longer than RetryMaxDelay.");
+        }
 
         var validPresets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (presetName, preset) in options.Presets)
@@ -76,7 +82,36 @@ internal sealed class MllpOptionsValidator : IValidateOptions<MllpOptions>
             }
         }
 
+        if (failures.Count == 0)
+        {
+            ValidateSharedListeners(failures, MllpSettingsResolver.ResolveAll(options));
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+
+    /// <summary>Feeds on one listener are secured before any message names its feed, so they must agree on how.</summary>
+    private static void ValidateSharedListeners(List<string> failures, IReadOnlyList<MllpFeedSettings> feeds)
+    {
+        foreach (var group in feeds.Where(f => f.Listen is not null).GroupBy(f => f.Listen!.Value.ToString(), StringComparer.OrdinalIgnoreCase))
+        {
+            var first = group.First();
+            foreach (var other in group.Skip(1))
+            {
+                Mismatch(nameof(first.Transport), first.Transport, other.Transport);
+                Mismatch(nameof(first.AllowPlainTcp), first.AllowPlainTcp, other.AllowPlainTcp);
+                Mismatch(nameof(first.CertificateRef), first.CertificateRef, other.CertificateRef);
+                Mismatch(nameof(first.RequireClientCertificate), first.RequireClientCertificate, other.RequireClientCertificate);
+
+                void Mismatch<T>(string property, T a, T b)
+                {
+                    if (!EqualityComparer<T>.Default.Equals(a, b))
+                    {
+                        failures.Add($"{Root}:Partners: feeds {first.PartnerName}/{first.FeedName} and {other.PartnerName}/{other.FeedName} share Listen {group.Key} but differ in {property}; feeds on one listener must agree.");
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>Checks each value that is set in one layer, on its own.</summary>
@@ -87,6 +122,12 @@ internal sealed class MllpOptionsValidator : IValidateOptions<MllpOptions>
             failures.Add($"{path}:Endpoint '{s.Endpoint}' is not a valid host or host:port (port 1-65535).");
         }
 
+        if (s.Listen is not null && !MllpEndpoint.TryParse(s.Listen, allowEphemeralPort: true, out _))
+        {
+            failures.Add($"{path}:Listen '{s.Listen}' is not a valid host or host:port (port 1-65535).");
+        }
+
+        Positive(failures, path, nameof(s.SendTimeout), s.SendTimeout);
         Defined(failures, path, nameof(s.Transport), s.Transport);
         Defined(failures, path, nameof(s.AckMode), s.AckMode);
         Defined(failures, path, nameof(s.Encoding), s.Encoding);

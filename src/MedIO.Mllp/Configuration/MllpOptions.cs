@@ -36,6 +36,12 @@ public sealed class MllpOptions
     /// <summary>How often certificates are re-read from Key Vault. Default 1 h.</summary>
     public TimeSpan CertificateRefreshInterval { get; set; } = TimeSpan.FromHours(1);
 
+    /// <summary>Client: first retry delay; it doubles per attempt, with jitter. Default 200 ms.</summary>
+    public TimeSpan RetryBaseDelay { get; set; } = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>Client: longest delay between retries. Default 10 s.</summary>
+    public TimeSpan RetryMaxDelay { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>Server: how long a message ID is remembered for duplicate detection. Default 10 min.</summary>
     public TimeSpan DedupeWindow { get; set; } = TimeSpan.FromMinutes(10);
 

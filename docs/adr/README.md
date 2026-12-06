@@ -15,3 +15,4 @@ Decisions for the MedIO MLLP library, in [MADR](https://adr.github.io/madr/) for
 | [0009](0009-dedupe-cache.md) | Library dedupe cache, distributed when scaled out | Accepted |
 | [0010](0010-key-vault-certificate-rotation.md) | Certificates from Key Vault with hot rotation | Accepted |
 | [0011](0011-store-retention.md) | Configurable store retention, 7 days by default | Accepted |
+| [0012](0012-server-listen-endpoints-and-feed-matching.md) | Server listen endpoints and sender matching are separate settings | Accepted |
