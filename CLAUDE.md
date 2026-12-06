@@ -24,6 +24,7 @@ If the code needs something the design doesn't cover, or contradicts it, stop an
 ```
 src/
   MedIO.Mllp/                     core: framing, encodings, parser, ACKs, options, server, client
+  MedIO.Mllp.KeyVault/            Azure Key Vault certificate provider with hot rotation
   MedIO.Mllp.Stores.Sql/          SQL Server / Azure SQL store
   MedIO.Mllp.Stores.ServiceBus/   Azure Service Bus store
   MedIO.Mllp.Parsers.NHapi/       NHapi adapter for IHl7Parser

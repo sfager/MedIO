@@ -355,6 +355,25 @@ public class MllpClientTests
     }
 
     [Test]
+    public async Task SendAsync_RejectedMessage_ExceptionNeverCarriesMessageContent()
+    {
+        await using var clients = ClientHarness.Create(ClientHarness.PlainTo(FreePort(), f => f.Encoding = MessageEncoding.Ascii));
+
+        var unencodable = Assert.ThrowsAsync<ArgumentException>(async () =>
+            await clients.Client().SendAsync(Hl7Samples.Message(patientId: "PHI-EXC-1", extraSegment: "NTE|1||café"), CancellationToken.None));
+        var notHl7 = Assert.ThrowsAsync<ArgumentException>(async () =>
+            await clients.Client().SendAsync("PID|1||PHI-EXC-2\r", CancellationToken.None));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(unencodable!.InnerException, Is.Null, "the encoder's own exception names the offending character");
+            Assert.That(unencodable.ToString(), Does.Not.Contain("PHI-EXC-1").And.Not.Contain("00E9").And.Not.Contain("caf"));
+            Assert.That(notHl7!.InnerException, Is.Null);
+            Assert.That(notHl7.ToString(), Does.Not.Contain("PHI-EXC-2"));
+        });
+    }
+
+    [Test]
     public async Task SendAsync_TextNotRepresentableInTheEncoding_ThrowsBeforeSending()
     {
         await using var server = await StartServer(feed: f => f.Encoding = MessageEncoding.Ascii);

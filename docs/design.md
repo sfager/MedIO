@@ -159,7 +159,7 @@ All presets default to `Store: None`, `AckMode: Original` and `Transport: Tls`. 
 
 **Routing inbound messages to a feed** — the server matches each message on MSH-9 (message type), plus MSH-3/MSH-4 (sending application/facility) when a partner shares one port across feeds. A feed can also own its own port. Messages that match no feed get `AR` and a warning log.
 
-`Listen` (host:port) is the address the server binds; feeds with the same `Listen` share a port and a feed with its own `Listen` owns one. `SendingApplication` and `SendingFacility` hold the MSH-3/MSH-4 values a feed expects on a shared port. `Endpoint` is the remote address the client connects to and is not used by the server. Feeds on one `Listen` must agree on `Transport`, `AllowPlainTcp`, `CertificateRef` and `RequireClientCertificate`. When several feeds match, sender constraints win, then an exact type over a code-only type over `*` (ADR 0012).
+`Listen` (host:port) is the address the server binds; feeds with the same `Listen` share a port and a feed with its own `Listen` owns one. `SendingApplication` and `SendingFacility` hold the MSH-3/MSH-4 values a feed expects on a shared port. `Endpoint` is the remote address the client connects to and is not used by the server. Feeds on one `Listen` must agree on `Transport`, `AllowPlainTcp`, `CertificateRef`, `RequireClientCertificate`, `AllowedClientCertificates` and `AllowedRemoteNetworks`. When several feeds match, sender constraints win, then an exact type over a code-only type over `*` (ADR 0012).
 
 **Client side** — callers send to a named feed, for example `IMllpClientFactory.Get("LabCorp", "Results")`, which applies that feed's connections and partition key.
 
@@ -189,13 +189,13 @@ Presets are plain options objects registered by name, so customers can add their
 MLLP has no security of its own, so TLS is on by default. Plain TCP is allowed per partner (`AllowPlainTcp: true`) only for links already secured at the network layer, such as site-to-site VPN or ExpressRoute.
 
 - **TLS** — `SslStream` with TLS 1.2 minimum, TLS 1.3 preferred; let the OS pick cipher suites. Certificates load from Azure Key Vault, never from config files.
-- **Mutual TLS** — optional on the server (`RequireClientCertificate`). Validate the chain, then match the client certificate's subject and issuer against an allowlist per partner.
-- **Certificate seams** — the library gets certificates through `IMllpCertificateProvider` (Key Vault in Phase 3; tests supply generated ones) and judges remote certificates through `IMllpCertificateValidator`, whose default accepts only a fully valid chain and name. The Phase 3 subject/issuer allowlist is a validator.
-- **Network** — restrict inbound sources with NSGs or firewall rules; IP allowlisting in the server is a second layer, not the only one.
-- **PHI** — HL7 payloads contain patient data. Never log message bodies by default; log MSH-9, MSH-10 and sizes only. A redacted debug mode is opt-in and time-limited.
+- **Mutual TLS** — optional on the server (`RequireClientCertificate`). Validate the chain, then match the client certificate's subject and issuer against `AllowedClientCertificates` (each rule needs both; names compare as X.500 names, ignoring case and spacing). Both layer like other settings, and the allowlist needs `MutualTls` or `RequireClientCertificate` (ADR 0013).
+- **Certificate seams** — the library gets certificates through `IMllpCertificateProvider` (Key Vault in Phase 3; tests supply generated ones) and judges remote certificates through `IMllpCertificateValidator`, whose default accepts only a fully valid chain and name. The subject/issuer allowlist runs after the validator.
+- **Network** — restrict inbound sources with NSGs or firewall rules; `AllowedRemoteNetworks` (CIDR ranges or single IPs) is a second layer, checked at accept, before any bytes are read, and counted in `mllp.connections.denied`. It sees the address the socket reports, so behind a proxy that hides client addresses leave it to the network layer.
+- **PHI** — HL7 payloads contain patient data. Never log message bodies by default; log MSH-9, MSH-10 and sizes only. `RedactedDebug:Enabled` is off by default; when on it lasts `RedactedDebug:Duration` (default 15 minutes, at most 24 hours) from host start, then switches itself off. It logs segment IDs and field counts only, never field values, and only at Debug level (ADR 0013).
 - **Limits** — `MaxMessageBytes`, `MaxConnections` and an idle read timeout protect against slow or oversized senders.
 
-**Certificate rotation without restart** — server and client certificates load from Azure Key Vault using managed identity. A background refresher checks Key Vault every hour (configurable) and atomically swaps a new `SslStreamCertificateContext`, used through `ServerCertificateSelectionCallback` on the server and `LocalCertificateSelectionCallback` for client mTLS. New connections get the new certificate; existing ones keep theirs until they reconnect. The host keeps the last good certificate if Key Vault is briefly unreachable. Partner allowlists match on subject and issuer rather than thumbprint, so a rotated partner certificate keeps working.
+**Certificate rotation without restart** — server and client certificates load from Azure Key Vault using managed identity, through the `MedIO.Mllp.KeyVault` package (`AddMllpKeyVaultCertificates`). It loads every referenced certificate before the host finishes starting, then a background refresher re-reads them every hour (`CertificateRefreshInterval`) and swaps a changed certificate atomically. The server and client take the current certificate each time they secure a new connection, so new connections get the new certificate and existing ones keep theirs until they reconnect (ADR 0013 records why this replaces the `SslStreamCertificateContext` callbacks of ADR 0010). If Key Vault is unreachable, or returns a certificate that is expired or has no private key, the last good certificate stays in use; the failure is logged at error level and counted in `mllp.certificates.refreshes{result=failure}`, which is the alert signal. The key must be exportable in Key Vault. Partner allowlists match on subject and issuer rather than thumbprint, so a rotated partner certificate keeps working.
 
 ## Error handling & resilience
 
@@ -258,6 +258,9 @@ All settings bind through `IOptions<T>` from `appsettings.json`, environment var
 | `SendingApplication` / `SendingFacility` | Server | any |
 | `Transport` / `CertificateRef` | Both | `Tls` / required |
 | `RequireClientCertificate` | Server | false |
+| `AllowedClientCertificates` | Server | any valid certificate |
+| `AllowedRemoteNetworks` | Server | any address |
+| `RedactedDebug:Enabled` / `Duration` | Both (host-level) | off / 15 min |
 | `MaxConnections` | Server | 100 |
 | `MaxMessageBytes` | Both | 1 MiB |
 | `HandlerTimeout` | Server | 30 s |
@@ -273,7 +276,7 @@ All settings bind through `IOptions<T>` from `appsettings.json`, environment var
 
 **Logging** — `ILogger` with structured fields: connection ID, remote endpoint, partner, feed, MSH-9, MSH-10, ACK code, duration. No payloads (see Security).
 
-**Metrics** — `System.Diagnostics.Metrics` meter `MedIO.Mllp`, OpenTelemetry-style names (`mllp.messages.received`, `mllp.messages.sent`, `mllp.ack.duration`, `mllp.handler.duration`, `mllp.connections.active`, `mllp.framing.errors`, `mllp.store.duration`, `mllp.dedupe.hits`).
+**Metrics** — `System.Diagnostics.Metrics` meter `MedIO.Mllp`, OpenTelemetry-style names (`mllp.messages.received`, `mllp.messages.sent`, `mllp.ack.duration`, `mllp.handler.duration`, `mllp.connections.active`, `mllp.framing.errors`, `mllp.connections.denied`, `mllp.certificates.refreshes`, `mllp.store.duration`, `mllp.dedupe.hits`).
 
 **Tracing** — an `ActivitySource` span per message on both sides, exported via OpenTelemetry to Application Insights. HL7 has no trace-context field, so traces link by MSH-10 rather than propagating context.
 
@@ -328,7 +331,7 @@ All message metrics come from the `mllp.*` OpenTelemetry metrics and are evaluat
 | --- | --- | --- |
 | Decision records | MADR, numbered, immutable once accepted; a change supersedes with a new ADR | `docs/adr/0006-message-store-providers.md` |
 | C# code | .NET Framework Design Guidelines and C# coding conventions; root namespace `MedIO.Mllp` | `IMllpMessageStore`, `SendAsync` |
-| NuGet packages | `MedIO.Product.Feature`; optional dependencies in their own package | `MedIO.Mllp`, `MedIO.Mllp.Stores.ServiceBus`, `MedIO.Mllp.Stores.Sql`, `MedIO.Mllp.Parsers.NHapi` |
+| NuGet packages | `MedIO.Product.Feature`; optional dependencies in their own package | `MedIO.Mllp`, `MedIO.Mllp.Stores.ServiceBus`, `MedIO.Mllp.Stores.Sql`, `MedIO.Mllp.KeyVault`, `MedIO.Mllp.Parsers.NHapi` |
 | Configuration | One section per partner and feed under `MedIO:Mllp` | `MedIO:Mllp:Partners:LabCorp:Feeds:Results` |
 | Azure resources | Cloud Adoption Framework: `<type>-<workload>-<env>-<region>-<instance>` | `sb-mllp-prod-eastus-001` |
 | Metrics and traces | OpenTelemetry semantic conventions, dotted lowercase | `mllp.messages.received` |

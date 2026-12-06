@@ -152,9 +152,9 @@ internal sealed class MllpClient : IMllpClient, IAsyncDisposable
         {
             header = _parser.ParseHeader(hl7);
         }
-        catch (Hl7ParseException ex)
+        catch (Hl7ParseException)
         {
-            throw new ArgumentException("The message does not start with an MSH segment.", nameof(hl7), ex);
+            throw new ArgumentException("The message does not start with an MSH segment.", nameof(hl7));
         }
 
         if (string.IsNullOrEmpty(header.ControlId))
@@ -172,9 +172,9 @@ internal sealed class MllpClient : IMllpClient, IAsyncDisposable
         {
             payload = Hl7Encodings.Strict(encoding).GetBytes(hl7);
         }
-        catch (EncoderFallbackException ex)
+        catch (EncoderFallbackException)
         {
-            throw new ArgumentException("The message has characters its encoding cannot represent.", nameof(hl7), ex);
+            throw new ArgumentException("The message has characters its encoding cannot represent.", nameof(hl7));
         }
 
         if (payload.Length > _settings.MaxMessageBytes)

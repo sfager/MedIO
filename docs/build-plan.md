@@ -69,11 +69,11 @@ Both directions are in scope, so two streams run side by side on the Phase 1 cor
 
 Replace test certificates with Key Vault and prove rotation works under traffic.
 
-- [ ] Load server and client certificates from Key Vault with managed identity
-- [ ] Background refresher (hourly, configurable) swapping `SslStreamCertificateContext` atomically
-- [ ] Keep the last good certificate if Key Vault is unreachable; alert on refresh failures
-- [ ] Partner allowlist by certificate subject and issuer; IP allowlist as a second layer
-- [ ] PHI-safe logging review: no payloads by default, redacted debug mode is opt-in and time-limited
+- [x] Load server and client certificates from Key Vault with managed identity
+- [x] Background refresher (hourly, configurable) swapping `SslStreamCertificateContext` atomically
+- [x] Keep the last good certificate if Key Vault is unreachable; alert on refresh failures
+- [x] Partner allowlist by certificate subject and issuer; IP allowlist as a second layer
+- [x] PHI-safe logging review: no payloads by default, redacted debug mode is opt-in and time-limited
 
 **Exit criteria:** a certificate rotated in Key Vault is served to new connections within one refresh interval, with no restart and no dropped messages.
 
