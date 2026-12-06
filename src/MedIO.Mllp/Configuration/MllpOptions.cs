@@ -45,9 +45,25 @@ public sealed class MllpOptions
     /// <summary>Server: how long a message ID is remembered for duplicate detection. Default 10 min.</summary>
     public TimeSpan DedupeWindow { get; set; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>Redacted debug logging: off by default, and time-limited when on.</summary>
+    public MllpRedactedDebugOptions RedactedDebug { get; } = new();
+
     /// <summary>Customer-defined presets by name. They cannot reuse a built-in preset's name.</summary>
     public Dictionary<string, MllpPresetOptions> Presets { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Partners by name.</summary>
     public Dictionary<string, MllpPartnerOptions> Partners { get; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>Opt-in, time-limited debug logging that shows message structure (segment IDs and field counts) but never field values.</summary>
+public sealed class MllpRedactedDebugOptions
+{
+    /// <summary>The longest <see cref="Duration"/> allowed.</summary>
+    public static readonly TimeSpan MaxDuration = TimeSpan.FromHours(24);
+
+    /// <summary>Turns the mode on. Default off. Debug-level logging for <c>MedIO.Mllp</c> must also be enabled to see anything.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>How long after the host starts the mode stays on, then it ends by itself. Default 15 min, at most 24 h.</summary>
+    public TimeSpan Duration { get; set; } = TimeSpan.FromMinutes(15);
 }

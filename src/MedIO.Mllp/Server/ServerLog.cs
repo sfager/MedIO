@@ -18,6 +18,15 @@ internal static partial class ServerLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Connection from {Remote} closed at once: MaxConnections ({Max}) reached")]
     public static partial void ConnectionRejected(ILogger logger, string remote, int max);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Connection from {Remote} to {Endpoint} closed at once: address is not on the allowlist")]
+    public static partial void ConnectionDenied(ILogger logger, string remote, string endpoint);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Connection {ConnectionId} from {Remote}: client certificate (subject {Subject}) is not on the allowlist")]
+    public static partial void ClientCertificateNotAllowed(ILogger logger, string connectionId, string remote, string subject);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Connection {ConnectionId} {MessageType} (MSH-10 {ControlId}): structure {Structure}")]
+    public static partial void MessageStructure(ILogger logger, string connectionId, string messageType, string controlId, string structure);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Connection {ConnectionId} from {Remote} opened on {Endpoint}")]
     public static partial void ConnectionOpened(ILogger logger, string connectionId, string remote, string endpoint);
 

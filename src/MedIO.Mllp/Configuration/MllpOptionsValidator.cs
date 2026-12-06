@@ -1,3 +1,4 @@
+using MedIO.Mllp.Security;
 using Microsoft.Extensions.Options;
 
 namespace MedIO.Mllp.Configuration;
@@ -19,6 +20,10 @@ internal sealed class MllpOptionsValidator : IValidateOptions<MllpOptions>
 
         Positive(failures, Root, nameof(options.ShutdownGracePeriod), options.ShutdownGracePeriod);
         Positive(failures, Root, nameof(options.CertificateRefreshInterval), options.CertificateRefreshInterval);
+        if (options.RedactedDebug.Enabled && (options.RedactedDebug.Duration <= TimeSpan.Zero || options.RedactedDebug.Duration > MllpRedactedDebugOptions.MaxDuration))
+        {
+            failures.Add($"{Root}:RedactedDebug:Duration must be between zero and {MllpRedactedDebugOptions.MaxDuration} (was {options.RedactedDebug.Duration}); the mode is deliberately time-limited.");
+        }
         Positive(failures, Root, nameof(options.DedupeWindow), options.DedupeWindow);
         Positive(failures, Root, nameof(options.RetryBaseDelay), options.RetryBaseDelay);
         Positive(failures, Root, nameof(options.RetryMaxDelay), options.RetryMaxDelay);
@@ -102,6 +107,8 @@ internal sealed class MllpOptionsValidator : IValidateOptions<MllpOptions>
                 Mismatch(nameof(first.AllowPlainTcp), first.AllowPlainTcp, other.AllowPlainTcp);
                 Mismatch(nameof(first.CertificateRef), first.CertificateRef, other.CertificateRef);
                 Mismatch(nameof(first.RequireClientCertificate), first.RequireClientCertificate, other.RequireClientCertificate);
+                Mismatch(nameof(first.AllowedClientCertificates), Fingerprint(first.AllowedClientCertificates), Fingerprint(other.AllowedClientCertificates));
+                Mismatch(nameof(first.AllowedRemoteNetworks), string.Join(';', first.AllowedRemoteNetworks.Order(StringComparer.OrdinalIgnoreCase)), string.Join(';', other.AllowedRemoteNetworks.Order(StringComparer.OrdinalIgnoreCase)));
 
                 void Mismatch<T>(string property, T a, T b)
                 {
@@ -114,6 +121,9 @@ internal sealed class MllpOptionsValidator : IValidateOptions<MllpOptions>
         }
     }
 
+    private static string Fingerprint(IReadOnlyList<MllpCertificateRule> rules) =>
+        string.Join(';', rules.Select(r => $"{r.Subject}|{r.Issuer}").Order(StringComparer.OrdinalIgnoreCase));
+
     /// <summary>Checks each value that is set in one layer, on its own.</summary>
     private static void ValidateLayer(List<string> failures, string path, MllpSettings s)
     {
@@ -125,6 +135,20 @@ internal sealed class MllpOptionsValidator : IValidateOptions<MllpOptions>
         if (s.Listen is not null && !MllpEndpoint.TryParse(s.Listen, allowEphemeralPort: true, out _))
         {
             failures.Add($"{path}:Listen '{s.Listen}' is not a valid host or host:port (port 1-65535).");
+        }
+
+        if (s.AllowedRemoteNetworks is { } networks && !MllpIpAllowlist.TryCreate(networks, out _, out var badNetwork))
+        {
+            failures.Add($"{path}:AllowedRemoteNetworks entry '{badNetwork}' is not an IP address or CIDR range such as 10.1.0.0/16.");
+        }
+
+        for (var i = 0; i < (s.AllowedClientCertificates?.Count ?? 0); i++)
+        {
+            var rule = s.AllowedClientCertificates![i];
+            if (rule is null || !MllpCertificateAllowlist.TryNormalize(rule.Subject, out _) || !MllpCertificateAllowlist.TryNormalize(rule.Issuer, out _))
+            {
+                failures.Add($"{path}:AllowedClientCertificates[{i}] needs a valid X.500 Subject and Issuer (for example 'CN=partner, O=Example').");
+            }
         }
 
         Positive(failures, path, nameof(s.SendTimeout), s.SendTimeout);
@@ -175,6 +199,11 @@ internal sealed class MllpOptionsValidator : IValidateOptions<MllpOptions>
         if (s.Transport == MllpTransport.MutualTls && string.IsNullOrWhiteSpace(s.CertificateRef))
         {
             failures.Add($"{path}:Transport is MutualTls, which needs a CertificateRef.");
+        }
+
+        if (s.AllowedClientCertificates.Count > 0 && s.Transport != MllpTransport.MutualTls && !s.RequireClientCertificate)
+        {
+            failures.Add($"{path}:AllowedClientCertificates is set, so the feed needs Transport MutualTls or RequireClientCertificate: true; otherwise no client certificate is ever checked.");
         }
 
         if (s.Connections > 1 && s.PartitionKey == PartitionKeyField.None)

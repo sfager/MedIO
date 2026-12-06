@@ -37,6 +37,12 @@ internal sealed class MllpListener
 
     public required bool RequireClientCertificate { get; init; }
 
+    /// <summary>Client certificates allowed to connect; empty means any that passes validation.</summary>
+    public IReadOnlyList<MllpCertificateRule> ClientCertificateRules { get; init; } = [];
+
+    /// <summary>Remote networks allowed to connect, or <see langword="null"/> for any.</summary>
+    public MllpIpAllowlist? RemoteNetworks { get; init; }
+
     /// <summary>The largest limit among the listener's feeds; the connection reads before it knows the feed.</summary>
     public required int MaxMessageBytes { get; init; }
 
@@ -62,6 +68,7 @@ internal sealed class MllpConnection
     private readonly IMllpCertificateProvider? _certificates;
     private readonly IMllpCertificateValidator _validator;
     private readonly ILogger _logger;
+    private readonly MllpDebugGate? _debug;
     private readonly AckBuilder _acks = new();
     private readonly string _remote;
     private readonly string _listenEndpoint;
@@ -73,13 +80,15 @@ internal sealed class MllpConnection
         IMllpMessageHandler handler,
         IMllpCertificateProvider? certificates,
         IMllpCertificateValidator validator,
-        ILogger logger)
+        ILogger logger,
+        MllpDebugGate? debug = null)
     {
         _socket = socket;
         _listener = listener;
         _handler = handler;
         _certificates = certificates;
         _validator = validator;
+        _debug = debug;
         _logger = logger;
         _remoteEndPoint = socket.RemoteEndPoint;
         _remote = _remoteEndPoint?.ToString() ?? "unknown";
@@ -126,6 +135,33 @@ internal sealed class MllpConnection
         }
     }
 
+    /// <summary>
+    /// Without a required client certificate, a client that sends none is fine; one that does send one is still judged:
+    /// first by the validator (chain), then by the partner allowlist on subject and issuer.
+    /// </summary>
+    private bool ValidateClientCertificate(X509Certificate? remote, X509Chain? chain, SslPolicyErrors errors, bool required)
+    {
+        if (remote is null)
+        {
+            return !required;
+        }
+
+        var certificate = remote as X509Certificate2 ?? new X509Certificate2(remote);
+        if (!_validator.Validate(certificate, chain, errors, MllpTlsRole.Server))
+        {
+            return false;
+        }
+
+        if (_listener.ClientCertificateRules.Count > 0 && !MllpCertificateAllowlist.Matches(certificate, _listener.ClientCertificateRules))
+        {
+            MllpTelemetry.ConnectionsDenied.Add(1);
+            ServerLog.ClientCertificateNotAllowed(_logger, Id, _remote, certificate.SubjectName.Name);
+            return false;
+        }
+
+        return true;
+    }
+
     private async Task<SslStream?> AuthenticateAsync(Stream inner, CancellationToken hardStop)
     {
         var ssl = new SslStream(inner, leaveInnerStreamOpen: false);
@@ -141,9 +177,7 @@ internal sealed class MllpConnection
                 ClientCertificateRequired = clientCertificateRequired,
                 EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
                 RemoteCertificateValidationCallback = (_, remote, chain, errors) =>
-                    // Without a required client certificate, a client that sends none is fine; one that does send one is still judged.
-                    (remote is null && !clientCertificateRequired)
-                    || _validator.Validate(remote is null ? null : remote as X509Certificate2 ?? new X509Certificate2(remote), chain, errors, MllpTlsRole.Server),
+                    ValidateClientCertificate(remote, chain, errors, clientCertificateRequired),
                 CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
             };
             await ssl.AuthenticateAsServerAsync(options, cts.Token);
@@ -294,6 +328,12 @@ internal sealed class MllpConnection
         }
 
         var started = Stopwatch.GetTimestamp();
+        if (_debug is { IsActive: true })
+        {
+            var structure = Hl7Redactor.Structure(text);
+            ServerLog.MessageStructure(_logger, Id, header.MessageType, header.ControlId, structure);
+        }
+
         var outcome = await DispatchAsync(feed, parser, header, text, hardStop);
         if (outcome is null)
         {

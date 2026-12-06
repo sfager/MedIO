@@ -1,3 +1,4 @@
+using MedIO.Mllp.Diagnostics;
 using MedIO.Mllp.Client;
 using MedIO.Mllp.Parsing;
 using MedIO.Mllp.Security;
@@ -33,7 +34,8 @@ public static class MllpBuilderExtensions
             sp.GetRequiredService<MllpParserRegistry>(),
             sp.GetRequiredService<IMllpCertificateValidator>(),
             sp.GetService<IMllpCertificateProvider>(),
-            sp.GetRequiredService<ILogger<MllpServer>>()));
+            sp.GetRequiredService<ILogger<MllpServer>>(),
+            sp.GetRequiredService<MllpDebugGate>()));
         services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService>(sp => sp.GetRequiredService<MllpServer>());
         return builder;
     }
@@ -50,7 +52,8 @@ public static class MllpBuilderExtensions
             sp.GetRequiredService<MllpParserRegistry>(),
             sp.GetRequiredService<IMllpCertificateValidator>(),
             sp.GetService<IMllpCertificateProvider>(),
-            sp.GetRequiredService<ILogger<MllpClient>>()));
+            sp.GetRequiredService<ILogger<MllpClient>>(),
+            sp.GetRequiredService<MllpDebugGate>()));
         return builder;
     }
 
@@ -78,5 +81,6 @@ public static class MllpBuilderExtensions
     {
         services.TryAddSingleton<IMllpCertificateValidator, DefaultMllpCertificateValidator>();
         services.TryAddSingleton<MllpParserRegistry>();
+        services.TryAddSingleton<MllpDebugGate>();
     }
 }

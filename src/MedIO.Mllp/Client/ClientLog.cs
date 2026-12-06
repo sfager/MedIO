@@ -6,6 +6,9 @@ namespace MedIO.Mllp.Client;
 /// <summary>Client log events. Only partner, feed, MSH-9, MSH-10, ACK code, sizes and durations; never message content.</summary>
 internal static partial class ClientLog
 {
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Partner}/{Feed} {MessageType} (MSH-10 {ControlId}): structure {Structure}")]
+    public static partial void MessageStructure(ILogger logger, string partner, string feed, string messageType, string controlId, string structure);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "{Partner}/{Feed}: connection {Index} established")]
     public static partial void Connected(ILogger logger, string partner, string feed, int index);
 

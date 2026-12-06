@@ -18,6 +18,7 @@ internal sealed class MllpClient : IMllpClient, IAsyncDisposable
     private readonly MllpFeedSettings _settings;
     private readonly IHl7Parser _parser;
     private readonly ILogger _logger;
+    private readonly MllpDebugGate? _debug;
     private readonly MllpClientConnection[] _connections;
     private readonly TimeSpan _retryBaseDelay;
     private readonly TimeSpan _retryMaxDelay;
@@ -29,11 +30,13 @@ internal sealed class MllpClient : IMllpClient, IAsyncDisposable
         IMllpCertificateProvider? certificates,
         IMllpCertificateValidator validator,
         ILogger logger,
-        MllpOptions options)
+        MllpOptions options,
+        MllpDebugGate? debug = null)
     {
         _settings = settings;
         _parser = parser;
         _logger = logger;
+        _debug = debug;
         _retryBaseDelay = options.RetryBaseDelay;
         _retryMaxDelay = options.RetryMaxDelay;
         var endpoint = settings.Endpoint!.Value;
@@ -53,6 +56,12 @@ internal sealed class MllpClient : IMllpClient, IAsyncDisposable
         activity?.SetTag(MllpTelemetry.FeedTag, _settings.FeedName);
         activity?.SetTag("mllp.message.type", prepared.MessageType);
         activity?.SetTag("mllp.message.control_id", prepared.ControlId);
+
+        if (_debug is { IsActive: true })
+        {
+            var structure = Hl7Redactor.Structure(hl7);
+            ClientLog.MessageStructure(_logger, _settings.PartnerName, _settings.FeedName, prepared.MessageType, prepared.ControlId, structure);
+        }
 
         var connection = _connections[PartitionRouter.Select(prepared.PartitionKey, _connections.Length)];
         var attempts = 0;
@@ -202,9 +211,11 @@ internal sealed class MllpClientFactory : IMllpClientFactory, IAsyncDisposable
         MllpParserRegistry parsers,
         IMllpCertificateValidator validator,
         IMllpCertificateProvider? certificates,
-        ILogger<MllpClient> logger)
+        ILogger<MllpClient> logger,
+        MllpDebugGate? debug = null)
     {
         _catalog = catalog;
+        _debug = debug;
         _options = options;
         _parsers = parsers;
         _validator = validator;
@@ -213,6 +224,7 @@ internal sealed class MllpClientFactory : IMllpClientFactory, IAsyncDisposable
     }
 
     private readonly ILogger _logger;
+    private readonly MllpDebugGate? _debug;
 
     public IMllpClient Get(string partner, string feed)
     {
@@ -246,6 +258,6 @@ internal sealed class MllpClientFactory : IMllpClientFactory, IAsyncDisposable
         }
 
         var parser = _parsers.Get(settings.Parser); // InvalidOperationException when unknown
-        return new MllpClient(settings, parser, _certificates, _validator, _logger, _options.Value);
+        return new MllpClient(settings, parser, _certificates, _validator, _logger, _options.Value, _debug);
     }
 }

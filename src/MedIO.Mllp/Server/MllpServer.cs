@@ -29,6 +29,7 @@ public sealed class MllpServer : BackgroundService
     private readonly MllpParserRegistry _parsers;
     private readonly IMllpCertificateValidator _validator;
     private readonly IMllpCertificateProvider? _certificates;
+    private readonly MllpDebugGate? _debug;
     private readonly ILogger<MllpServer> _logger;
 
     private readonly CancellationTokenSource _drain = new();
@@ -45,9 +46,11 @@ public sealed class MllpServer : BackgroundService
         MllpParserRegistry parsers,
         IMllpCertificateValidator validator,
         IMllpCertificateProvider? certificates,
-        ILogger<MllpServer> logger)
+        ILogger<MllpServer> logger,
+        MllpDebugGate? debug = null)
     {
         _catalog = catalog;
+        _debug = debug;
         _options = options.Value;
         _handler = handler;
         _parsers = parsers;
@@ -191,6 +194,7 @@ public sealed class MllpServer : BackgroundService
             throw;
         }
 
+        MllpIpAllowlist.TryCreate(first.AllowedRemoteNetworks, out var remoteNetworks, out _); // already validated at startup
         var listener = new MllpListener
         {
             Endpoint = endpoint,
@@ -201,6 +205,8 @@ public sealed class MllpServer : BackgroundService
             Transport = first.Transport,
             CertificateRef = first.CertificateRef,
             RequireClientCertificate = first.RequireClientCertificate,
+            ClientCertificateRules = first.AllowedClientCertificates,
+            RemoteNetworks = remoteNetworks,
             MaxMessageBytes = feeds.Max(f => f.MaxMessageBytes),
             IdleReadTimeout = feeds.Max(f => f.IdleReadTimeout),
         };
@@ -246,6 +252,14 @@ public sealed class MllpServer : BackgroundService
                 continue;
             }
 
+            if (listener.RemoteNetworks is { } networks && client.RemoteEndPoint is IPEndPoint remote && !networks.Allows(remote.Address))
+            {
+                MllpTelemetry.ConnectionsDenied.Add(1);
+                ServerLog.ConnectionDenied(_logger, remote.ToString(), listener.BoundEndPoint.ToString());
+                client.Dispose();
+                continue;
+            }
+
             if (!_slots.Wait(0, CancellationToken.None))
             {
                 MllpTelemetry.RejectedConnections.Add(1);
@@ -263,7 +277,7 @@ public sealed class MllpServer : BackgroundService
         var id = Interlocked.Increment(ref _nextConnectionId);
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _connections[id] = finished.Task;
-        var connection = new MllpConnection(client, listener, _handler, _certificates, _validator, _logger);
+        var connection = new MllpConnection(client, listener, _handler, _certificates, _validator, _logger, _debug);
         _ = Task.Run(async () =>
         {
             MllpTelemetry.ActiveConnections.Add(1);

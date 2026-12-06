@@ -95,6 +95,8 @@ internal static class MllpSettingsResolver
             AllowPlainTcp = merged.AllowPlainTcp!.Value,
             CertificateRef = merged.CertificateRef,
             RequireClientCertificate = merged.RequireClientCertificate!.Value,
+            AllowedClientCertificates = [.. merged.AllowedClientCertificates ?? []],
+            AllowedRemoteNetworks = [.. merged.AllowedRemoteNetworks ?? []],
             AckMode = merged.AckMode!.Value,
             MllpRelease2 = merged.MllpRelease2!.Value,
             Parser = merged.Parser!,

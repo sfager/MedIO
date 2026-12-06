@@ -43,6 +43,9 @@ public static class MllpTelemetry
     internal static readonly Counter<long> RejectedConnections =
         Meter.CreateCounter<long>("mllp.connections.rejected", "{connection}", "Connections closed at once because MaxConnections was reached.");
 
+    internal static readonly Counter<long> ConnectionsDenied =
+        Meter.CreateCounter<long>("mllp.connections.denied", "{connection}", "Connections closed at once because the remote address or client certificate is not on the allowlist.");
+
     internal static readonly Counter<long> FramingErrors =
         Meter.CreateCounter<long>("mllp.framing.errors", "{error}", "Frames dropped or connections closed because of MLLP framing problems.");
 

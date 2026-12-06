@@ -38,6 +38,12 @@ public sealed record MllpFeedSettings
     /// <summary>Key Vault certificate name, if configured.</summary>
     public string? CertificateRef { get; init; }
 
+    /// <summary>Server: client certificates allowed to connect (subject and issuer); empty means any that passes validation.</summary>
+    public IReadOnlyList<MllpCertificateRule> AllowedClientCertificates { get; init; } = [];
+
+    /// <summary>Server: remote networks (CIDR or single IP) allowed to connect; empty means any.</summary>
+    public IReadOnlyList<string> AllowedRemoteNetworks { get; init; } = [];
+
     /// <summary>Server: whether a client certificate is required.</summary>
     public required bool RequireClientCertificate { get; init; }
 
@@ -89,7 +95,7 @@ public sealed record MllpFeedSettings
     /// <summary>One line listing the effective values, for the startup log. It contains configuration only, never message data.</summary>
     public string Describe() => string.Create(
         CultureInfo.InvariantCulture,
-        $"Preset={PresetName} Endpoint={(Endpoint is { } e ? e.ToString() : "none")} Listen={(Listen is { } l ? l.ToString() : "none")} SendingApplication={SendingApplication ?? "any"} SendingFacility={SendingFacility ?? "any"} Transport={Transport} AckMode={AckMode} MllpRelease2={MllpRelease2} "
+        $"Preset={PresetName} Endpoint={(Endpoint is { } e ? e.ToString() : "none")} Listen={(Listen is { } l ? l.ToString() : "none")} SendingApplication={SendingApplication ?? "any"} SendingFacility={SendingFacility ?? "any"} Transport={Transport} AllowedClientCertificates={AllowedClientCertificates.Count} AllowedRemoteNetworks={AllowedRemoteNetworks.Count} AckMode={AckMode} MllpRelease2={MllpRelease2} "
         + $"Parser={Parser} Store={Store} Encoding={Encoding} PartitionKey={PartitionKey} Connections={Connections} MaxMessageBytes={MaxMessageBytes} "
         + $"HandlerTimeout={HandlerTimeout} IdleReadTimeout={IdleReadTimeout} ConnectTimeout={ConnectTimeout} AckTimeout={AckTimeout} SendTimeout={SendTimeout} MaxRetries={MaxRetries}");
 }

@@ -30,6 +30,12 @@ public class MllpSettings
     /// <summary>Server only: require and validate a client certificate. Default <see langword="false"/>.</summary>
     public bool? RequireClientCertificate { get; set; }
 
+    /// <summary>Server: client certificates allowed to connect, matched on subject and issuer. Needs <see cref="MllpTransport.MutualTls"/> or <see cref="RequireClientCertificate"/>. Unset or empty means any certificate that passes validation.</summary>
+    public List<MllpCertificateRule>? AllowedClientCertificates { get; set; }
+
+    /// <summary>Server: remote addresses allowed to connect, as CIDR ranges or single IPs; a second layer behind network rules. Unset or empty means any.</summary>
+    public List<string>? AllowedRemoteNetworks { get; set; }
+
     /// <summary>Acknowledgement protocol. Default <see cref="MllpAckMode.Original"/>.</summary>
     public MllpAckMode? AckMode { get; set; }
 
@@ -105,6 +111,8 @@ public class MllpSettings
         AllowPlainTcp = top.AllowPlainTcp ?? AllowPlainTcp,
         CertificateRef = top.CertificateRef ?? CertificateRef,
         RequireClientCertificate = top.RequireClientCertificate ?? RequireClientCertificate,
+        AllowedClientCertificates = top.AllowedClientCertificates ?? AllowedClientCertificates,
+        AllowedRemoteNetworks = top.AllowedRemoteNetworks ?? AllowedRemoteNetworks,
         AckMode = top.AckMode ?? AckMode,
         MllpRelease2 = top.MllpRelease2 ?? MllpRelease2,
         Parser = top.Parser ?? Parser,
@@ -120,4 +128,14 @@ public class MllpSettings
         SendTimeout = top.SendTimeout ?? SendTimeout,
         MaxRetries = top.MaxRetries ?? MaxRetries,
     };
+}
+
+/// <summary>An allowed client certificate: both subject and issuer must match, so a renewed certificate from the same partner and CA keeps working.</summary>
+public sealed class MllpCertificateRule
+{
+    /// <summary>The certificate subject as an X.500 distinguished name, for example <c>CN=lab.example.org, O=Example Lab</c>.</summary>
+    public string? Subject { get; set; }
+
+    /// <summary>The issuer as an X.500 distinguished name.</summary>
+    public string? Issuer { get; set; }
 }
