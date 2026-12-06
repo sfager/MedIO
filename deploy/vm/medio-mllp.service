@@ -1,0 +1,31 @@
+[Unit]
+Description=MedIO MLLP server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Type=notify comes from UseSystemd() in the worker: systemd waits until the listener is up.
+Type=notify
+User=medio-mllp
+Group=medio-mllp
+WorkingDirectory=/opt/medio-mllp
+ExecStart=/opt/medio-mllp/MedIO.Mllp.Worker
+# Settings and secrets (connection strings, Key Vault URI) live here, readable by root and the service user only.
+EnvironmentFile=-/etc/medio-mllp/medio-mllp.env
+Environment=DOTNET_ENVIRONMENT=Production
+Restart=on-failure
+RestartSec=5
+# The worker drains for 30 s (ShutdownGracePeriod) on SIGTERM; give it headroom before SIGKILL.
+TimeoutStopSec=45
+KillSignal=SIGTERM
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/medio-mllp
+Environment=HOME=/var/lib/medio-mllp
+
+[Install]
+WantedBy=multi-user.target

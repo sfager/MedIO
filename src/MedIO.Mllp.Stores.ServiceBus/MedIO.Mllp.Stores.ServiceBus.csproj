@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Azure Service Bus message store for MedIO.Mllp: send-then-ACK with sessions, broker duplicate detection, TTL and dead-letter purge.</Description>
+    <RootNamespace>MedIO.Mllp.Stores.ServiceBus</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Azure.Identity" />
+    <PackageReference Include="Azure.Messaging.ServiceBus" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MedIO.Mllp\MedIO.Mllp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MedIO.Mllp.Tests" />
+    <InternalsVisibleTo Include="MedIO.Mllp.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

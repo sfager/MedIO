@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit.Analyzers" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="FsCheck" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" />
+    <PackageReference Include="FsCheck.NUnit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MedIO.Mllp\MedIO.Mllp.csproj" />
+    <ProjectReference Include="..\..\src\MedIO.Mllp.KeyVault\MedIO.Mllp.KeyVault.csproj" />
+    <ProjectReference Include="..\..\src\MedIO.Mllp.Stores.Sql\MedIO.Mllp.Stores.Sql.csproj" />
+    <ProjectReference Include="..\..\src\MedIO.Mllp.Parsers.NHapi\MedIO.Mllp.Parsers.NHapi.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NUnit.Framework" />
+  </ItemGroup>
+
+</Project>

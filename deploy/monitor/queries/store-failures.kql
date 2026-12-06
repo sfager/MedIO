@@ -1,0 +1,8 @@
+// SLO: zero stored messages lost. A message is acknowledged AA only after it is saved, so a failed save is answered
+// AR (or NAK / CR) and retried by the sender rather than lost. Any failed save is still a critical signal: the store is
+// unhealthy and the retry budget of every sender is being spent.
+AppMetrics
+| where TimeGenerated > ago(5m) and Name == "mllp.store.duration"
+| where tostring(Properties["mllp.result"]) == "failed"
+| summarize Failed = sum(ItemCount)
+| where Failed > 0

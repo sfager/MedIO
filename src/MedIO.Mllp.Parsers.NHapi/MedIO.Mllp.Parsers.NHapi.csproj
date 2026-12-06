@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>NHapi adapter for MedIO.Mllp: gives handlers a full NHapi IMessage model of each received message.</Description>
+    <RootNamespace>MedIO.Mllp.Parsers.NHapi</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NHapi.Base" />
+    <PackageReference Include="NHapi.Model.V23" />
+    <PackageReference Include="NHapi.Model.V231" />
+    <PackageReference Include="NHapi.Model.V24" />
+    <PackageReference Include="NHapi.Model.V25" />
+    <PackageReference Include="NHapi.Model.V251" />
+    <PackageReference Include="NHapi.Model.V26" />
+    <PackageReference Include="NHapi.Model.V271" />
+    <PackageReference Include="NHapi.Model.V281" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MedIO.Mllp\MedIO.Mllp.csproj" />
+  </ItemGroup>
+
+</Project>
