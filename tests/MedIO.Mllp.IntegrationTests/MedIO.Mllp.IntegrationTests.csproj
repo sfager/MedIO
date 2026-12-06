@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\src\MedIO.Mllp\MedIO.Mllp.csproj" />
     <ProjectReference Include="..\..\src\MedIO.Mllp.KeyVault\MedIO.Mllp.KeyVault.csproj" />
     <ProjectReference Include="..\..\src\MedIO.Mllp.Stores.Sql\MedIO.Mllp.Stores.Sql.csproj" />
+    <ProjectReference Include="..\..\src\MedIO.Mllp.Parsers.NHapi\MedIO.Mllp.Parsers.NHapi.csproj" />
     <ProjectReference Include="..\..\src\MedIO.Mllp.Dedupe.Redis\MedIO.Mllp.Dedupe.Redis.csproj" />
     <ProjectReference Include="..\..\src\MedIO.Mllp.Stores.ServiceBus\MedIO.Mllp.Stores.ServiceBus.csproj" />
   </ItemGroup>

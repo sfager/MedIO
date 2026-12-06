@@ -24,6 +24,15 @@
     <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.0" />
     <PackageVersion Include="Testcontainers.Redis" Version="4.17.0" />
+    <PackageVersion Include="NHapi.Base" Version="3.2.3" />
+    <PackageVersion Include="NHapi.Model.V23" Version="3.2.4" />
+    <PackageVersion Include="NHapi.Model.V231" Version="3.2.4" />
+    <PackageVersion Include="NHapi.Model.V24" Version="3.2.4" />
+    <PackageVersion Include="NHapi.Model.V25" Version="3.2.4" />
+    <PackageVersion Include="NHapi.Model.V251" Version="3.2.4" />
+    <PackageVersion Include="NHapi.Model.V26" Version="3.2.4" />
+    <PackageVersion Include="NHapi.Model.V271" Version="3.2.4" />
+    <PackageVersion Include="NHapi.Model.V281" Version="3.2.4" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
     <PackageVersion Include="NUnit" Version="4.3.2" />
