@@ -19,3 +19,4 @@ Decisions for the MedIO MLLP library, in [MADR](https://adr.github.io/madr/) for
 | [0013](0013-key-vault-package-allowlists-and-redacted-debug.md) | Key Vault in its own package; allowlist shape; redacted debug mode | Accepted |
 | [0014](0014-store-flow-dedupe-and-package-semantics.md) | Store flow, dedupe semantics and Phase 4 packages | Accepted |
 | [0015](0015-enhanced-acks-deferred-ack-release2-and-nhapi.md) | Enhanced ACKs, deferred ACK, MLLP Release 2 and the NHapi adapter | Accepted |
+| [0016](0016-hosting-telemetry-export-and-slo-alerts.md) | Hosting, telemetry export, SLO alerts and CI | Accepted |

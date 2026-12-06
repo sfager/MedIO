@@ -280,6 +280,8 @@ All settings bind through `IOptions<T>` from `appsettings.json`, environment var
 
 **Metrics** — `System.Diagnostics.Metrics` meter `MedIO.Mllp`, OpenTelemetry-style names (`mllp.messages.received`, `mllp.messages.sent`, `mllp.ack.duration`, `mllp.handler.duration`, `mllp.connections.active`, `mllp.framing.errors`, `mllp.connections.denied`, `mllp.certificates.refreshes`, `mllp.store.duration`, `mllp.dedupe.hits`, `mllp.store.purged`).
 
+**Server ACK latency (ADR 0016)** — `mllp.server.ack.duration` is the server's time from reading a frame to writing its first ACK, tagged `mllp.store` (`none` or `stored`); `mllp.server.ack.slo` counts each first ACK as `met` or `missed` against 10 ms (store-less) or 30 ms (store-backed). Alerts use the counter because the Azure Monitor exporter does not send histogram buckets. Deferred application ACKs are excluded.
+
 **Tracing** — an `ActivitySource` span per message on both sides, exported via OpenTelemetry to Application Insights. HL7 has no trace-context field, so traces link by MSH-10 rather than propagating context.
 
 ## Deployment targets
@@ -293,6 +295,8 @@ One container image and one worker host support all three targets; only the host
 | VM | `UseWindowsService()` or `UseSystemd()` | NSG plus Azure Load Balancer, or direct private IP | Fits partners pinned to a fixed IP |
 
 **Scale-out** — the server runs as 3 replicas behind the load balancer. Each MLLP connection is pinned to one replica for its lifetime, so per-connection ordering holds. On AKS, a PodDisruptionBudget keeps at least 2 replicas up during upgrades. On shutdown, a replica stops accepting, finishes in-flight messages and closes connections within the 30-second drain window; partners reconnect to the remaining replicas.
+
+**Hosting artifacts (ADR 0016)** — `samples/MedIO.Mllp.Worker` is the host: `AddMllp` from configuration, optional Key Vault, SQL, Service Bus, Redis and NHapi switched on by settings, `UseWindowsService()`/`UseSystemd()`, and OpenTelemetry export to Application Insights when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set. `deploy/helm` (AKS: 3 replicas, `LoadBalancer`, PodDisruptionBudget `minAvailable: 2`, load balancer idle timeout 4 min against the library's 60 s TCP keepalive), `deploy/bicep` (Container Apps: VNet-integrated environment, TCP ingress with `exposedPort`), `deploy/vm` (systemd unit, Windows Service script, NSG), and `deploy/monitor` (SLO alerts and workbook). GitHub Actions is the CI system. AKS and Container Apps run the container image; a VM runs the same worker as a self-contained publish.
 
 ## Testing strategy
 

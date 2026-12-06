@@ -103,12 +103,12 @@ Opt-in features no current partner needs on day one. Can run alongside Phases 3�
 
 Package the worker for all three targets and wire alerts to the agreed SLOs.
 
-- [ ] Worker sample and container image
-- [ ] AKS: Helm chart with 3 replicas, `LoadBalancer` service, PodDisruptionBudget (min 2 available), keepalive below the load balancer idle timeout
-- [ ] Container Apps: Bicep module with a VNet-integrated environment and TCP ingress on a unique `exposedPort`
-- [ ] VM: Windows Service and systemd install scripts, NSG rules
-- [ ] Azure Monitor alerts for the message SLOs (ACK p95 ≤ 10 ms / ≤ 30 ms, 99.9% availability, < 0.5% `AE`/`AR`, zero stored-message loss)
-- [ ] Dashboard: throughput by partner and feed, ACK latency, error codes, connections, store health
+- [x] Worker sample and container image
+- [x] AKS: Helm chart with 3 replicas, `LoadBalancer` service, PodDisruptionBudget (min 2 available), keepalive below the load balancer idle timeout
+- [x] Container Apps: Bicep module with a VNet-integrated environment and TCP ingress on a unique `exposedPort`
+- [x] VM: Windows Service and systemd install scripts, NSG rules
+- [x] Azure Monitor alerts for the message SLOs (ACK p95 ≤ 10 ms / ≤ 30 ms, 99.9% availability, < 0.5% `AE`/`AR`, zero stored-message loss)
+- [x] Dashboard: throughput by partner and feed, ACK latency, error codes, connections, store health
 
 **Exit criteria:** the same image deploys to AKS, Container Apps and a VM from CI, and a forced SLO breach raises the right alert.
 

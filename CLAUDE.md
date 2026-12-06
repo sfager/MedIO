@@ -35,7 +35,8 @@ tests/
 samples/
   MedIO.Mllp.Worker/              sample host (BackgroundService)
 docs/
-deploy/                           Helm, Bicep, VM scripts (Phase 6)
+deploy/                           Helm, Bicep, VM scripts, Azure Monitor alerts (Phase 6)
+.github/workflows/                CI and deploy (GitHub Actions)
 ```
 
 ## Commands
@@ -73,6 +74,5 @@ dotnet pack src/MedIO.Mllp -c Release
 
 ## Not decided yet — ask before doing
 
-- Repo host and CI system (GitHub Actions or Azure Pipelines)
-- Internal NuGet feed URL and publishing credentials
+- Internal NuGet feed URL and publishing credentials (CI is GitHub Actions, decided in ADR 0016)
 - Azure test resources for Phases 3–4 (Key Vault, Service Bus, SQL, Redis)

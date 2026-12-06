@@ -37,7 +37,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      # Prerelease version: 0.x.y-ci.<run number>. v1.0 is cut from a tag in Phase 7.
+      # Prerelease version: 1.0.0-ci.<run number> (sorts below 1.0.0). v1.0 is cut from a tag in Phase 7.
       - run: >
           dotnet pack MedIO.sln -c Release
           -p:VersionSuffix=ci.${{ github.run_number }}
