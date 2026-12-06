@@ -11,6 +11,9 @@ internal readonly record struct AckError(string Code, string Text)
     /// <summary>200: the message type is not handled by any feed.</summary>
     public static AckError UnsupportedMessageType { get; } = new("200", "Unsupported message type");
 
+    /// <summary>102: the bytes do not decode with the declared or configured character set.</summary>
+    public static AckError UnsupportedEncoding { get; } = new("102", "Unsupported or invalid character encoding");
+
     /// <summary>207: the handler failed or timed out.</summary>
     public static AckError ApplicationInternalError { get; } = new("207", "Application internal error");
 }

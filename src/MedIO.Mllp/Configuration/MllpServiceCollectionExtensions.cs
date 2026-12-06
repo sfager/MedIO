@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using MedIO.Mllp.Parsing;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -59,6 +60,8 @@ public static class MllpServiceCollectionExtensions
         services.AddOptions<MllpOptions>().ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<MllpOptions>, MllpOptionsValidator>());
         services.TryAddSingleton<IMllpFeedCatalog, MllpFeedCatalog>();
+        services.TryAddSingleton<MshOnlyParser>();
+        services.AddSingleton(new MllpParserRegistration("MshOnly", typeof(MshOnlyParser)));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, MllpFeedSettingsLogger>());
         return new MllpBuilder(services);
     }

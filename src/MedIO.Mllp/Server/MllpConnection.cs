@@ -1,0 +1,380 @@
+using System.Diagnostics;
+using System.IO.Pipelines;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using MedIO.Mllp.Acks;
+using MedIO.Mllp.Configuration;
+using MedIO.Mllp.Diagnostics;
+using MedIO.Mllp.Encodings;
+using MedIO.Mllp.Framing;
+using MedIO.Mllp.Net;
+using MedIO.Mllp.Parsing;
+using MedIO.Mllp.Security;
+using Microsoft.Extensions.Logging;
+
+namespace MedIO.Mllp.Server;
+
+/// <summary>What the server resolved once for a bind address: its feeds, router, parsers and TLS settings.</summary>
+internal sealed class MllpListener
+{
+    public required MllpEndpoint Endpoint { get; init; }
+
+    public required Socket Socket { get; init; }
+
+    public required IReadOnlyList<MllpFeedSettings> Feeds { get; init; }
+
+    public required MllpFeedRouter Router { get; init; }
+
+    public required IReadOnlyDictionary<string, IHl7Parser> Parsers { get; init; }
+
+    public required MllpTransport Transport { get; init; }
+
+    public string? CertificateRef { get; init; }
+
+    public required bool RequireClientCertificate { get; init; }
+
+    /// <summary>The largest limit among the listener's feeds; the connection reads before it knows the feed.</summary>
+    public required int MaxMessageBytes { get; init; }
+
+    public required TimeSpan IdleReadTimeout { get; init; }
+
+    public IPEndPoint BoundEndPoint => (IPEndPoint)Socket.LocalEndPoint!;
+
+    public static string Key(string partner, string feed) => $"{partner}\u0000{feed}";
+}
+
+/// <summary>
+/// One accepted socket: secures it, reads frames, routes and decodes each message, calls the handler
+/// and writes the ACK before reading the next frame.
+/// </summary>
+internal sealed class MllpConnection
+{
+    private static readonly TimeSpan s_handshakeTimeout = TimeSpan.FromSeconds(10);
+    private static readonly MshOnlyParser s_routingParser = new();
+
+    private readonly Socket _socket;
+    private readonly MllpListener _listener;
+    private readonly IMllpMessageHandler _handler;
+    private readonly IMllpCertificateProvider? _certificates;
+    private readonly IMllpCertificateValidator _validator;
+    private readonly ILogger _logger;
+    private readonly AckBuilder _acks = new();
+    private readonly string _remote;
+    private readonly string _listenEndpoint;
+    private readonly EndPoint? _remoteEndPoint;
+
+    public MllpConnection(
+        Socket socket,
+        MllpListener listener,
+        IMllpMessageHandler handler,
+        IMllpCertificateProvider? certificates,
+        IMllpCertificateValidator validator,
+        ILogger logger)
+    {
+        _socket = socket;
+        _listener = listener;
+        _handler = handler;
+        _certificates = certificates;
+        _validator = validator;
+        _logger = logger;
+        _remoteEndPoint = socket.RemoteEndPoint;
+        _remote = _remoteEndPoint?.ToString() ?? "unknown";
+        _listenEndpoint = listener.Endpoint.ToString();
+        Id = Guid.NewGuid().ToString("N")[..8];
+    }
+
+    public string Id { get; }
+
+    /// <summary>Serves the connection until the peer leaves, a fatal error occurs, <paramref name="drain"/> asks it to finish, or <paramref name="hardStop"/> cancels it.</summary>
+    /// <param name="drain">Stops reading new frames; a message already being handled still gets its ACK.</param>
+    /// <param name="hardStop">Abandons everything, including a running handler.</param>
+    public async Task RunAsync(CancellationToken drain, CancellationToken hardStop)
+    {
+        ServerLog.ConnectionOpened(_logger, Id, _remote, _listenEndpoint);
+        try
+        {
+            SocketTuning.Apply(_socket);
+            Stream stream = new NetworkStream(_socket, ownsSocket: false);
+            if (_listener.Transport != MllpTransport.PlainTcp)
+            {
+                var secured = await AuthenticateAsync(stream, hardStop);
+                if (secured is null)
+                {
+                    return;
+                }
+
+                stream = secured;
+            }
+
+            await using (stream)
+            {
+                await ServeAsync(stream, drain, hardStop);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException or ObjectDisposedException)
+        {
+            // The peer went away or the server is stopping; nothing more to do for this connection.
+        }
+        finally
+        {
+            _socket.Dispose();
+            ServerLog.ConnectionClosed(_logger, Id, _remote);
+        }
+    }
+
+    private async Task<SslStream?> AuthenticateAsync(Stream inner, CancellationToken hardStop)
+    {
+        var ssl = new SslStream(inner, leaveInnerStreamOpen: false);
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(hardStop);
+            cts.CancelAfter(s_handshakeTimeout);
+            var certificate = await _certificates!.GetCertificateAsync(_listener.CertificateRef!, cts.Token);
+            var clientCertificateRequired = _listener.Transport == MllpTransport.MutualTls || _listener.RequireClientCertificate;
+            var options = new SslServerAuthenticationOptions
+            {
+                ServerCertificate = certificate,
+                ClientCertificateRequired = clientCertificateRequired,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                RemoteCertificateValidationCallback = (_, remote, chain, errors) =>
+                    // Without a required client certificate, a client that sends none is fine; one that does send one is still judged.
+                    (remote is null && !clientCertificateRequired)
+                    || _validator.Validate(remote is null ? null : remote as X509Certificate2 ?? new X509Certificate2(remote), chain, errors, MllpTlsRole.Server),
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+            };
+            await ssl.AuthenticateAsServerAsync(options, cts.Token);
+            return ssl;
+        }
+        catch (Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException or SocketException)
+        {
+            if (!hardStop.IsCancellationRequested)
+            {
+                ServerLog.TlsHandshakeFailed(_logger, ex, Id, _remote);
+            }
+
+            await ssl.DisposeAsync();
+            return null;
+        }
+    }
+
+    private async Task ServeAsync(Stream stream, CancellationToken drain, CancellationToken hardStop)
+    {
+        var reader = new MllpFrameReader(PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true)), _listener.MaxMessageBytes);
+        var writer = new MllpFrameWriter(PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: true)));
+        long reportedJunk = 0;
+        var reportedMalformed = 0;
+
+        while (!drain.IsCancellationRequested)
+        {
+            byte[]? payload;
+            using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(drain, hardStop))
+            {
+                readCts.CancelAfter(_listener.IdleReadTimeout);
+                try
+                {
+                    payload = await reader.ReadFrameAsync(readCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (!drain.IsCancellationRequested && !hardStop.IsCancellationRequested)
+                    {
+                        ServerLog.IdleTimeout(_logger, Id, _remote);
+                    }
+
+                    return;
+                }
+                catch (MllpFrameTooLargeException ex)
+                {
+                    MllpTelemetry.FramingErrors.Add(1, new KeyValuePair<string, object?>(MllpTelemetry.ReasonTag, "oversize"));
+                    ServerLog.FrameTooLarge(_logger, Id, ex.MaxMessageBytes);
+                    return;
+                }
+                catch (MllpFramingException)
+                {
+                    MllpTelemetry.FramingErrors.Add(1, new KeyValuePair<string, object?>(MllpTelemetry.ReasonTag, "truncated"));
+                    ServerLog.TruncatedFrame(_logger, Id);
+                    return;
+                }
+            }
+
+            ReportFramingProblems(reader, ref reportedJunk, ref reportedMalformed);
+            if (payload is null || !await ProcessAsync(payload, writer, hardStop))
+            {
+                return;
+            }
+        }
+    }
+
+    private void ReportFramingProblems(MllpFrameReader reader, ref long reportedJunk, ref int reportedMalformed)
+    {
+        if (reader.DiscardedBytes > reportedJunk)
+        {
+            MllpTelemetry.FramingErrors.Add(1, new KeyValuePair<string, object?>(MllpTelemetry.ReasonTag, "junk"));
+            ServerLog.JunkDiscarded(_logger, Id, reader.DiscardedBytes - reportedJunk);
+            reportedJunk = reader.DiscardedBytes;
+        }
+
+        if (reader.MalformedFrames > reportedMalformed)
+        {
+            var count = reader.MalformedFrames - reportedMalformed;
+            MllpTelemetry.FramingErrors.Add(count, new KeyValuePair<string, object?>(MllpTelemetry.ReasonTag, "malformed"));
+            ServerLog.MalformedFrames(_logger, Id, count);
+            reportedMalformed = reader.MalformedFrames;
+        }
+    }
+
+    /// <returns><see langword="false"/> when the connection must close.</returns>
+    private async Task<bool> ProcessAsync(byte[] payload, MllpFrameWriter writer, CancellationToken hardStop)
+    {
+        // MSH is ASCII-safe in every supported encoding, so Latin-1 (one char per byte) is enough to route before decoding properly.
+        Hl7Header routing;
+        try
+        {
+            routing = s_routingParser.ParseHeader(Encoding.Latin1.GetString(payload));
+        }
+        catch (Hl7ParseException)
+        {
+            routing = new Hl7Header();
+        }
+
+        if (routing.ControlId.Length == 0)
+        {
+            MllpTelemetry.FramingErrors.Add(1, new KeyValuePair<string, object?>(MllpTelemetry.ReasonTag, "no_msh"));
+            ServerLog.UnreadableMsh(_logger, Id);
+            return false;
+        }
+
+        var feed = _listener.Router.Match(routing);
+        if (feed is null)
+        {
+            ServerLog.NoFeedMatch(_logger, Id, routing.MessageType, routing.ControlId);
+            var ackEncoding = Hl7Encodings.TryResolve(payload, MessageEncoding.Ascii, out var e) ? e : Hl7Encodings.Get(MessageEncoding.Ascii);
+            return await SendAckAsync(writer, routing, AckCode.AR, AckError.UnsupportedMessageType, ackEncoding, "none", "none", payload.Length, 0, hardStop);
+        }
+
+        var tags = MllpTelemetry.Tags(feed.PartnerName, feed.FeedName);
+        MllpTelemetry.MessagesReceived.Add(1, tags);
+        using var activity = MllpTelemetry.ActivitySource.StartActivity("mllp.receive", ActivityKind.Server);
+        activity?.SetTag(MllpTelemetry.PartnerTag, feed.PartnerName);
+        activity?.SetTag(MllpTelemetry.FeedTag, feed.FeedName);
+        activity?.SetTag("hl7.message_type", routing.MessageType);
+        activity?.SetTag("hl7.control_id", routing.ControlId);
+
+        if (!Hl7Encodings.TryResolve(payload, feed.Encoding, out var encoding))
+        {
+            ServerLog.Unreadable(_logger, Id, feed.PartnerName, feed.FeedName, routing.MessageType, routing.ControlId, "unsupported MSH-18");
+            return await SendAckAsync(writer, routing, AckCode.AR, AckError.UnsupportedEncoding, Hl7Encodings.Get(feed.Encoding), feed.PartnerName, feed.FeedName, payload.Length, 0, hardStop);
+        }
+
+        string text;
+        try
+        {
+            text = encoding.GetString(payload);
+        }
+        catch (DecoderFallbackException)
+        {
+            ServerLog.Unreadable(_logger, Id, feed.PartnerName, feed.FeedName, routing.MessageType, routing.ControlId, "invalid bytes for the declared encoding");
+            return await SendAckAsync(writer, routing, AckCode.AR, AckError.UnsupportedEncoding, encoding, feed.PartnerName, feed.FeedName, payload.Length, 0, hardStop);
+        }
+
+        var parser = _listener.Parsers[MllpListener.Key(feed.PartnerName, feed.FeedName)];
+        Hl7Header header;
+        try
+        {
+            header = parser.ParseHeader(text);
+        }
+        catch (Hl7ParseException)
+        {
+            ServerLog.Unreadable(_logger, Id, feed.PartnerName, feed.FeedName, routing.MessageType, routing.ControlId, "unreadable MSH");
+            return await SendAckAsync(writer, routing, AckCode.AR, AckError.RequiredFieldMissing, encoding, feed.PartnerName, feed.FeedName, payload.Length, 0, hardStop);
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        var outcome = await DispatchAsync(feed, parser, header, text, hardStop);
+        if (outcome is null)
+        {
+            return false; // the server is shutting down hard; the sender will retry
+        }
+
+        var duration = Stopwatch.GetElapsedTime(started);
+        MllpTelemetry.HandlerDuration.Record(duration.TotalSeconds, tags);
+        var result = outcome;
+        AckError? error = result.Code == AckCode.AA ? null : new AckError("207", result.Reason ?? AckError.ApplicationInternalError.Text);
+        activity?.SetTag(MllpTelemetry.AckCodeTag, result.Code.ToString());
+        return await SendAckAsync(writer, header, result.Code, error, encoding, feed.PartnerName, feed.FeedName, payload.Length, duration.TotalMilliseconds, hardStop);
+    }
+
+    /// <returns>The handler's result, or <see langword="null"/> if a hard stop cancelled the wait.</returns>
+    private async Task<MllpHandlerResult?> DispatchAsync(MllpFeedSettings feed, IHl7Parser parser, Hl7Header header, string text, CancellationToken hardStop)
+    {
+        using var handlerCts = CancellationTokenSource.CreateLinkedTokenSource(hardStop);
+        Task<MllpHandlerResult>? task = null;
+        try
+        {
+            var message = new MllpMessage
+            {
+                Text = text,
+                Header = header,
+                Parsed = parser.Parse(text),
+                Partner = feed.PartnerName,
+                Feed = feed.FeedName,
+                ConnectionId = Id,
+                RemoteEndPoint = _remoteEndPoint,
+            };
+            task = _handler.HandleAsync(message, handlerCts.Token);
+            return await task.WaitAsync(feed.HandlerTimeout, hardStop) ?? MllpHandlerResult.Error(AckError.ApplicationInternalError.Text);
+        }
+        catch (TimeoutException)
+        {
+            await handlerCts.CancelAsync();
+            Observe(task);
+            ServerLog.HandlerTimedOut(_logger, Id, feed.PartnerName, feed.FeedName, header.MessageType, header.ControlId, feed.HandlerTimeout.TotalMilliseconds);
+            return MllpHandlerResult.Error("Handler timed out");
+        }
+        catch (OperationCanceledException) when (hardStop.IsCancellationRequested)
+        {
+            await handlerCts.CancelAsync(); // disposing the linked source first would otherwise skip cancelling the handler
+            Observe(task);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            ServerLog.HandlerFailed(_logger, ex, Id, feed.PartnerName, feed.FeedName, header.MessageType, header.ControlId);
+            return MllpHandlerResult.Error(AckError.ApplicationInternalError.Text);
+        }
+    }
+
+    /// <summary>A handler we stopped waiting for may still fault later; observe it so it does not surface as an unobserved exception.</summary>
+    private static void Observe(Task? task) =>
+        task?.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+    private async Task<bool> SendAckAsync(
+        MllpFrameWriter writer,
+        Hl7Header request,
+        AckCode code,
+        AckError? error,
+        Encoding encoding,
+        string partner,
+        string feed,
+        int size,
+        double durationMs,
+        CancellationToken hardStop)
+    {
+        try
+        {
+            await writer.WriteAsync(_acks.BuildBytes(request, code, encoding, error), hardStop);
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+        {
+            return false;
+        }
+
+        MllpTelemetry.AcksSent.Add(1, new TagList { { MllpTelemetry.PartnerTag, partner }, { MllpTelemetry.FeedTag, feed }, { MllpTelemetry.AckCodeTag, code.ToString() } });
+        ServerLog.MessageHandled(_logger, Id, partner, feed, request.MessageType, request.ControlId, size, code, durationMs);
+        return true;
+    }
+}
