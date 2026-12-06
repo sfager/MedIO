@@ -27,6 +27,9 @@ public static class MllpTelemetry
     /// <summary>Tag: why a framing error happened (<c>oversize</c>, <c>malformed</c>, <c>truncated</c>, <c>junk</c>).</summary>
     public const string ReasonTag = "mllp.reason";
 
+    /// <summary>Tag: <c>stored</c> for a store-backed feed, <c>none</c> for <c>Store: None</c>. Selects the 30 ms or 10 ms ACK SLO.</summary>
+    public const string StoreTag = "mllp.store";
+
     internal static readonly Meter Meter = new(Name);
 
     internal static readonly ActivitySource ActivitySource = new(Name);
@@ -51,6 +54,9 @@ public static class MllpTelemetry
 
     internal static readonly Counter<long> FramingErrors =
         Meter.CreateCounter<long>("mllp.framing.errors", "{error}", "Frames dropped or connections closed because of MLLP framing problems.");
+
+    internal static readonly Histogram<double> ServerAckDuration =
+        Meter.CreateHistogram<double>("mllp.server.ack.duration", "s", "Server time from a frame being read to its first ACK being written, by store (stored or none). Deferred application ACKs are excluded.");
 
     internal static readonly Counter<long> MessagesSent =
         Meter.CreateCounter<long>("mllp.messages.sent", "{message}", "HL7 messages sent by the client and acknowledged, by ACK code.");

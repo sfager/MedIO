@@ -106,6 +106,10 @@ internal sealed class MllpConnection
         Id = Guid.NewGuid().ToString("N")[..8];
     }
 
+    // Messages on one connection are processed one at a time, so these describe the message being handled.
+    private long _receivedAt;
+    private string _storeTag = "none";
+
     public string Id { get; }
 
     /// <summary>Serves the connection until the peer leaves, a fatal error occurs, <paramref name="drain"/> asks it to finish, or <paramref name="hardStop"/> cancels it.</summary>
@@ -274,6 +278,8 @@ internal sealed class MllpConnection
     /// <returns><see langword="false"/> when the connection must close.</returns>
     private async Task<bool> ProcessAsync(byte[] payload, AckChannel writer, CancellationToken hardStop)
     {
+        _receivedAt = Stopwatch.GetTimestamp();
+        _storeTag = "none";
         if (payload.Length == 1 && payload[0] is MllpFraming.CommitAck or MllpFraming.CommitNak)
         {
             return true; // a peer's transport-level commit ACK/NAK has nothing to answer
@@ -306,7 +312,8 @@ internal sealed class MllpConnection
         }
 
         var plan = AckPlan.For(feed, routing);
-        var tags = MllpTelemetry.Tags(feed.PartnerName, feed.FeedName);
+        _storeTag = string.Equals(feed.Store, MllpStoreRegistry.None, StringComparison.OrdinalIgnoreCase) ? "none" : "stored";
+        var tags =MllpTelemetry.Tags(feed.PartnerName, feed.FeedName);
         MllpTelemetry.MessagesReceived.Add(1, tags);
         using var activity = MllpTelemetry.ActivitySource.StartActivity("mllp.receive", ActivityKind.Server);
         activity?.SetTag(MllpTelemetry.PartnerTag, feed.PartnerName);
@@ -519,7 +526,7 @@ internal sealed class MllpConnection
             }
 
             AckError? error = result.Code == AckCode.AA ? null : new AckError("207", result.Reason ?? AckError.ApplicationInternalError.Text);
-            return await _connection.SendAckAsync(_writer, _header, result.Code, error, _encoding, _feed.PartnerName, _feed.FeedName, _size, Stopwatch.GetElapsedTime(_started).TotalMilliseconds, ct);
+            return await _connection.SendAckAsync(_writer, _header, result.Code, error, _encoding, _feed.PartnerName, _feed.FeedName, _size, Stopwatch.GetElapsedTime(_started).TotalMilliseconds, ct, measureLatency: false);
         }
     }
 
@@ -677,7 +684,8 @@ internal sealed class MllpConnection
         string feed,
         int size,
         double durationMs,
-        CancellationToken hardStop)
+        CancellationToken hardStop,
+        bool measureLatency = true)
     {
         try
         {
@@ -692,6 +700,13 @@ internal sealed class MllpConnection
         }
 
         MllpTelemetry.AcksSent.Add(1, new TagList { { MllpTelemetry.PartnerTag, partner }, { MllpTelemetry.FeedTag, feed }, { MllpTelemetry.AckCodeTag, code.ToString() } });
+        if (measureLatency)
+        {
+            MllpTelemetry.ServerAckDuration.Record(
+                Stopwatch.GetElapsedTime(_receivedAt).TotalSeconds,
+                new TagList { { MllpTelemetry.PartnerTag, partner }, { MllpTelemetry.FeedTag, feed }, { MllpTelemetry.StoreTag, _storeTag } });
+        }
+
         if (code is AckCode.CA or AckCode.CE or AckCode.CR)
         {
             ServerLog.CommitAnswered(_logger, Id, partner, feed, request.MessageType, request.ControlId, code);
