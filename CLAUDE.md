@@ -34,6 +34,8 @@ tests/
   MedIO.Mllp.IntegrationTests/    loopback server/client tests
 samples/
   MedIO.Mllp.Worker/              sample host (BackgroundService)
+tools/
+  MedIO.Mllp.Validation/          Phase 7 harness: Mirth interop and load generator
 docs/
 deploy/                           Helm, Bicep, VM scripts, Azure Monitor alerts (Phase 6)
 .github/workflows/                CI and deploy (GitHub Actions)

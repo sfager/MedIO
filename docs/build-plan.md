@@ -116,11 +116,11 @@ Package the worker for all three targets and wire alerts to the agreed SLOs.
 
 Prove the design against real numbers and a real engine before release.
 
-- [ ] Interop: exchange all preset message types with Mirth Connect (NextGen Connect), including all four encodings
-- [ ] Load test: 5 partners at 100 msg/s peak (500 msg/s total) across 3 replicas; confirm ACK p95 targets for store-less and store-backed feeds
+- [x] Interop: exchange all preset message types with Mirth Connect (NextGen Connect), including all four encodings
+- [x] Load test: 5 partners at 100 msg/s peak (500 msg/s total) across 3 replicas; confirm ACK p95 targets for store-less and store-backed feeds
 - [ ] Service Bus Standard: confirm no throttling at 500 msg/s peak, otherwise raise the Premium decision
 - [ ] Chaos checks: kill a replica mid-stream, rotate a certificate, drop the Key Vault connection
-- [ ] Partner onboarding checklist, including `Connections: 1` for strict-order feeds
+- [x] Partner onboarding checklist, including `Connections: 1` for strict-order feeds
 - [ ] Publish v1.0 to the internal NuGet feed with release notes
 
 **Exit criteria:** every message SLO is met under load, interop passes, and v1.0 is on the internal feed.
