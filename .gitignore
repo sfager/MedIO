@@ -424,3 +424,38 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Build output
+bin/
+obj/
+artifacts/
+*.nupkg
+*.snupkg
+
+# IDEs
+.vs/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# Test results and coverage
+TestResults/
+coverage/
+*.coverage
+*.trx
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets and certificates
+appsettings.*.local.json
+*.pfx
+*.p12
+*.pem
+*.key
+.env
