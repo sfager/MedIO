@@ -121,6 +121,6 @@ Prove the design against real numbers and a real engine before release.
 - [x] Service Bus Standard: confirm no throttling at 500 msg/s peak, otherwise raise the Premium decision
 - [x] Chaos checks: kill a replica mid-stream, rotate a certificate, drop the Key Vault connection
 - [x] Partner onboarding checklist, including `Connections: 1` for strict-order feeds
-- [ ] Publish v1.0 to the internal NuGet feed with release notes
+- [x] Publish v1.0 to the internal NuGet feed with release notes
 
 **Exit criteria:** every message SLO is met under load, interop passes, and v1.0 is on the internal feed.
