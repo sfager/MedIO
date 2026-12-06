@@ -6,7 +6,7 @@ namespace MedIO.Mllp.IntegrationTests.Support;
 /// Connection details for the opt-in tests against real services. They come from user secrets or environment variables, never the repository.
 /// Set them with, for example:
 /// <c>dotnet user-secrets set "MedIO:Test:SqlConnectionString" "..." --id medio-mllp-integration-tests</c>
-/// or the environment variable <c>MEDIO_TEST_SQL_CONNECTION</c>. When a value is missing the matching tests are skipped.
+/// or the environment variable <c>MEDIO_TEST_SQL_CONNECTION</c>. For SQL, an unset value means "use LocalDB" (see <see cref="TestDatabase"/>); other opt-in tests are skipped when their value is missing.
 /// </summary>
 internal static class TestSecrets
 {

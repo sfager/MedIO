@@ -10,7 +10,8 @@ using Microsoft.Extensions.Hosting;
 namespace MedIO.Mllp.IntegrationTests.Stores;
 
 /// <summary>
-/// Runs against a real SQL Server or Azure SQL database, so it is skipped unless a connection string is configured (see <see cref="TestSecrets"/>).
+/// Runs against a real SQL Server: LocalDB by default (in a throwaway database), or any SQL Server or Azure SQL database whose connection
+/// string is configured (see <see cref="TestDatabase"/>). Skipped when neither is available.
 /// Each run creates its own uniquely named table and drops it afterwards; only synthetic data is written.
 /// </summary>
 [TestFixture]
@@ -18,15 +19,13 @@ public class SqlMessageStoreTests
 {
     private string _connectionString = null!;
     private string _table = null!;
+    private TestDatabase? _database;
 
     [OneTimeSetUp]
     public async Task CreateTable()
     {
-        _connectionString = TestSecrets.SqlConnectionString!;
-        if (string.IsNullOrWhiteSpace(_connectionString))
-        {
-            Assert.Ignore("Set MedIO:Test:SqlConnectionString (user secrets) or MEDIO_TEST_SQL_CONNECTION to run the SQL store tests against a real database.");
-        }
+        _database = await TestDatabase.AcquireAsync();
+        _connectionString = _database.ConnectionString;
 
         _table = "MllpTest_" + Guid.NewGuid().ToString("N")[..10];
         try
@@ -36,23 +35,33 @@ public class SqlMessageStoreTests
         }
         catch (SqlException ex)
         {
-            Assert.Fail($"The configured SQL connection could not be used (check the firewall rule for this machine and the credentials): {ex.Message}");
+            Assert.Fail($"The SQL connection for {_database.Description} could not be used (for a configured server, check its firewall rule for this machine and the credentials): {ex.Message}");
         }
     }
 
     [OneTimeTearDown]
     public async Task DropTable()
     {
-        if (_table is null || string.IsNullOrWhiteSpace(_connectionString))
+        if (_database is null)
         {
             return;
         }
 
-        await using var connection = new SqlConnection(_connectionString);
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"IF OBJECT_ID(N'[dbo].[{_table}]', N'U') IS NOT NULL DROP TABLE [dbo].[{_table}];";
-        await command.ExecuteNonQueryAsync();
+        try
+        {
+            if (_table is not null)
+            {
+                await using var connection = new SqlConnection(_connectionString);
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = $"IF OBJECT_ID(N'[dbo].[{_table}]', N'U') IS NOT NULL DROP TABLE [dbo].[{_table}];";
+                await command.ExecuteNonQueryAsync();
+            }
+        }
+        finally
+        {
+            await _database.DisposeAsync(); // drops the LocalDB database; does nothing for a configured server
+        }
     }
 
     [SetUp]
@@ -367,7 +376,7 @@ public class SqlMessageStoreTests
         {
             Assert.That(ack?.Code, Is.EqualTo(AckCode.AR));
             Assert.That(server.Handler.Received, Is.Empty);
-            Assert.That(string.Join("\n", server.Logs.Lines), Does.Not.Contain("Password"));
+            Assert.That(string.Join("\n", server.Logs.Lines), Does.Not.Contain("Password=").And.Not.Contain("User Id="));
         });
     }
 }
