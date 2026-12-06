@@ -4,7 +4,6 @@
     <UserSecretsId>dotnet-MedIO.Mllp.Worker-f09c7490-4cc0-4409-8dd9-8c08e12295a7</UserSecretsId>
     <IsPackable>false</IsPackable>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
