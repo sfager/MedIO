@@ -26,8 +26,9 @@ Caveats: load generator and replicas share one machine; the SQL store ran on Loc
 ## Chaos checks
 
 - **Kill a replica mid-stream — passed.** Three worker containers behind an nginx TCP load balancer, 500 msg/s with 5 retries, `docker kill` on one replica 22 s into a 40 s run: 20,000 of 20,000 messages acknowledged `AA`, none failed, p95 5.63 ms.
-- **Rotate a certificate — not run against Key Vault.** Hot rotation is covered by the Phase 3 integration tests with generated certificates; a real-vault rotation is still to do.
-- **Drop the Key Vault connection — not run against Key Vault.** Covered by the Phase 3 unit tests (last good certificate stays, failure counted); not repeated against a real vault.
+- **Rotate a certificate — passed against a real Azure Key Vault.** `AzureKeyVaultChaosTests` imports a throwaway certificate, starts a TLS server on it, then imports a second version. New connections were served the new version in 3.9 s with a 3 s refresh interval, and the server kept acknowledging.
+- **Drop the Key Vault connection — passed against a real Azure Key Vault.** The vault calls were failed on demand while a third version was published. The server kept serving the last good certificate and logged "still using the last good certificate". Once the connection returned, the newest version was picked up within one interval. The throwaway certificate is deleted and purged afterwards; existing certificates are untouched.
+- **Bug found by the real vault:** `AzureKeyVaultCertificateSource` downloaded the PFX without `X509KeyStorageFlags.Exportable`, so re-exporting it failed on Windows with "Key not valid for use in specified state". The fake vault could not catch this. Fixed.
 
 ## Service Bus Standard at 500 msg/s — passed for throttling (ticked)
 
