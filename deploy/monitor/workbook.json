@@ -1,0 +1,43 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    { "type": 1, "content": { "json": "## MedIO MLLP operations\nThroughput, ACK latency, error codes, connections and store health. Source: the `mllp.*` OpenTelemetry metrics in `AppMetrics`." } },
+    { "type": 9, "content": { "version": "KqlParameterItem/1.0", "parameters": [
+      { "id": "tr", "version": "KqlParameterItem/1.0", "name": "TimeRange", "type": 4, "isRequired": true, "value": { "durationMs": 3600000 },
+        "typeSettings": { "selectableValues": [ { "durationMs": 900000 }, { "durationMs": 3600000 }, { "durationMs": 86400000 } ] } }
+    ] } },
+    { "type": 3, "content": { "version": "KqlItem/1.0", "title": "Messages received by partner and feed",
+      "queryType": 0, "resourceType": "microsoft.operationalinsights/workspaces", "timeContextFromParameter": "TimeRange",
+      "query": "AppMetrics | where Name == 'mllp.messages.received' | extend Partner=tostring(Properties['mllp.partner']), Feed=tostring(Properties['mllp.feed']) | summarize Messages=sum(Sum) by bin(TimeGenerated, 1m), Series=strcat(Partner, '/', Feed) | render timechart",
+      "size": 0, "visualization": "timechart" } },
+    { "type": 3, "content": { "version": "KqlItem/1.0", "title": "ACK latency: share meeting target (SLO >= 95%)",
+      "queryType": 0, "resourceType": "microsoft.operationalinsights/workspaces", "timeContextFromParameter": "TimeRange",
+      "query": "AppMetrics | where Name == 'mllp.server.ack.slo' | extend Store=tostring(Properties['mllp.store']), Slo=tostring(Properties['mllp.slo']) | summarize Met=sumif(Sum, Slo=='met'), Total=sum(Sum) by bin(TimeGenerated, 5m), Store | extend MetPercent=100.0*Met/Total | project TimeGenerated, Store, MetPercent | render timechart",
+      "size": 0, "visualization": "timechart" } },
+    { "type": 3, "content": { "version": "KqlItem/1.0", "title": "Average and slowest ACK latency (ms)",
+      "queryType": 0, "resourceType": "microsoft.operationalinsights/workspaces", "timeContextFromParameter": "TimeRange",
+      "query": "AppMetrics | where Name == 'mllp.server.ack.duration' | extend Store=tostring(Properties['mllp.store']) | summarize AvgMs=1000.0*sum(Sum)/sum(ItemCount), MaxMs=1000.0*max(Max) by bin(TimeGenerated, 5m), Store | render timechart",
+      "size": 0, "visualization": "timechart" } },
+    { "type": 3, "content": { "version": "KqlItem/1.0", "title": "ACK codes sent",
+      "queryType": 0, "resourceType": "microsoft.operationalinsights/workspaces", "timeContextFromParameter": "TimeRange",
+      "query": "AppMetrics | where Name == 'mllp.acks.sent' | extend Code=tostring(Properties['mllp.ack.code']) | summarize Acks=sum(Sum) by bin(TimeGenerated, 5m), Code | render columnchart",
+      "size": 0, "visualization": "barchart" } },
+    { "type": 3, "content": { "version": "KqlItem/1.0", "title": "Open connections per replica",
+      "queryType": 0, "resourceType": "microsoft.operationalinsights/workspaces", "timeContextFromParameter": "TimeRange",
+      "query": "AppMetrics | where Name == 'mllp.connections.active' | summarize Connections=max(Max) by bin(TimeGenerated, 1m), AppRoleInstance | render timechart",
+      "size": 0, "visualization": "timechart" } },
+    { "type": 3, "content": { "version": "KqlItem/1.0", "title": "Rejected and denied connections, framing errors",
+      "queryType": 0, "resourceType": "microsoft.operationalinsights/workspaces", "timeContextFromParameter": "TimeRange",
+      "query": "AppMetrics | where Name in ('mllp.connections.rejected', 'mllp.connections.denied', 'mllp.framing.errors') | summarize Count=sum(Sum) by bin(TimeGenerated, 5m), Name | render columnchart",
+      "size": 0, "visualization": "barchart" } },
+    { "type": 3, "content": { "version": "KqlItem/1.0", "title": "Store health: saves by result and duplicates answered",
+      "queryType": 0, "resourceType": "microsoft.operationalinsights/workspaces", "timeContextFromParameter": "TimeRange",
+      "query": "AppMetrics | where Name in ('mllp.store.duration', 'mllp.dedupe.hits') | extend Result=coalesce(tostring(Properties['mllp.result']), tostring(Properties['mllp.source'])) | summarize Count=sum(ItemCount) by bin(TimeGenerated, 5m), strcat(Name, ':', Result) | render columnchart",
+      "size": 0, "visualization": "barchart" } },
+    { "type": 3, "content": { "version": "KqlItem/1.0", "title": "Certificate refreshes by result",
+      "queryType": 0, "resourceType": "microsoft.operationalinsights/workspaces", "timeContextFromParameter": "TimeRange",
+      "query": "AppMetrics | where Name == 'mllp.certificates.refreshes' | summarize Refreshes=sum(Sum) by bin(TimeGenerated, 1h), Result=tostring(Properties['mllp.result']) | render columnchart",
+      "size": 0, "visualization": "barchart" } }
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

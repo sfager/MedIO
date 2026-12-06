@@ -1,0 +1,8 @@
+// SLO: HL7 ACK round trip for store-backed feeds, p95 <= 30 ms over 5 minutes.
+AppMetrics
+| where TimeGenerated > ago(5m) and Name == "mllp.server.ack.slo"
+| where tostring(Properties["mllp.store"]) == "stored"
+| summarize Met = sumif(Sum, tostring(Properties["mllp.slo"]) == "met"), Total = sum(Sum)
+| where Total >= 20
+| extend MetRatio = todouble(Met) / Total
+| where MetRatio < 0.95

@@ -1,0 +1,9 @@
+// SLO: messages answered with AE/AR under 0.5% over 15 minutes. CE/CR count too: they reject the message.
+AppMetrics
+| where TimeGenerated > ago(15m) and Name == "mllp.acks.sent"
+| extend Code = tostring(Properties["mllp.ack.code"])
+| where Code in ("AA", "AE", "AR", "CA", "CE", "CR")
+| summarize Bad = sumif(Sum, Code in ("AE", "AR", "CE", "CR")), Total = sum(Sum)
+| where Total >= 20
+| extend BadRatio = todouble(Bad) / Total
+| where BadRatio >= 0.005

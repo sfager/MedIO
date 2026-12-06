@@ -1,0 +1,7 @@
+// SLO: MLLP endpoint availability. Critical when no replica is serving.
+// Every healthy replica exports mllp.connections.active each interval, even at zero connections, so no instance
+// reporting for 5 minutes means no replica is running. Pair this with the platform health probe on the load balancer.
+AppMetrics
+| where TimeGenerated > ago(5m) and Name == "mllp.connections.active"
+| summarize Replicas = dcount(AppRoleInstance)
+| where Replicas == 0

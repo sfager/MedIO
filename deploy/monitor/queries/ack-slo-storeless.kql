@@ -1,0 +1,9 @@
+// SLO: HL7 ACK round trip for Store: None feeds, p95 <= 10 ms over 5 minutes.
+// "p95 within 10 ms" is the same as "at least 95% of first ACKs met the 10 ms target", counted by mllp.server.ack.slo.
+AppMetrics
+| where TimeGenerated > ago(5m) and Name == "mllp.server.ack.slo"
+| where tostring(Properties["mllp.store"]) == "none"
+| summarize Met = sumif(Sum, tostring(Properties["mllp.slo"]) == "met"), Total = sum(Sum)
+| where Total >= 20
+| extend MetRatio = todouble(Met) / Total
+| where MetRatio < 0.95

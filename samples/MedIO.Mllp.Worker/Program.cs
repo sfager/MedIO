@@ -21,6 +21,7 @@ builder.Services.AddSystemd();
 
 var config = builder.Configuration;
 var mllp = builder.Services.AddMllp(config);
+builder.Services.Configure<SampleHandlerOptions>(config.GetSection("MedIO:Sample"));
 mllp.AddMllpServer<AcceptingHandler>();
 
 // Optional pieces switch on when their settings are present, so the same image runs a store-less feed or a store-backed one.

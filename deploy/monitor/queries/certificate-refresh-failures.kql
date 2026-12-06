@@ -1,0 +1,7 @@
+// Key Vault certificate refresh failing: the last good certificate stays in use, so this is the early warning
+// before it expires. Alerts at high severity.
+AppMetrics
+| where TimeGenerated > ago(2h) and Name == "mllp.certificates.refreshes"
+| where tostring(Properties["mllp.result"]) == "failure"
+| summarize Failures = sum(Sum)
+| where Failures > 0
