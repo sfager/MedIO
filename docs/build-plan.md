@@ -21,10 +21,10 @@ flowchart LR
 
 Set up the repo so every later phase builds, tests and publishes the same way.
 
-- [ ] Create the solution: `src/MedIO.Mllp`, `src/MedIO.Mllp.Stores.Sql`, `src/MedIO.Mllp.Stores.ServiceBus`, `src/MedIO.Mllp.Parsers.NHapi`, `tests/MedIO.Mllp.Tests`, `tests/MedIO.Mllp.IntegrationTests`, `samples/MedIO.Mllp.Worker`
-- [ ] Target .NET 10; nullable, warnings as errors, analyzers (already set in `Directory.Build.props`)
+- [x] Create the solution: `src/MedIO.Mllp`, `src/MedIO.Mllp.Stores.Sql`, `src/MedIO.Mllp.Stores.ServiceBus`, `src/MedIO.Mllp.Parsers.NHapi`, `tests/MedIO.Mllp.Tests`, `tests/MedIO.Mllp.IntegrationTests`, `samples/MedIO.Mllp.Worker`
+- [x] Target .NET 10; nullable, warnings as errors, analyzers (already set in `Directory.Build.props`)
 - [ ] CI pipeline: build, unit tests, code coverage, pack, publish prerelease packages to the internal NuGet feed
-- [ ] Scaffold the `MedIO.Mllp` meter and `ActivitySource` so later phases only add instruments
+- [x] Scaffold the `MedIO.Mllp` meter and `ActivitySource` so later phases only add instruments
 
 **Exit criteria:** an empty package builds in CI and publishes to the internal feed.
 

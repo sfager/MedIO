@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>MedIO.Mllp.Stores.ServiceBus</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MedIO.Mllp\MedIO.Mllp.csproj" />
+  </ItemGroup>
+
+</Project>
