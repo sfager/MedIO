@@ -17,6 +17,8 @@ internal static class Load
 {
     public static int Retries { get; set; }
 
+    private static readonly string RunId = DateTime.UtcNow.ToString("HHmmss");
+
     public static async Task<int> RunAsync(int[] ports, int partners, int rate, TimeSpan duration, double targetMs)
     {
         var services = new ServiceCollection();
@@ -43,7 +45,7 @@ internal static class Load
         {
             for (var i = 0; i < 8; i++)
             {
-                await factory.Get($"P{p}", "Results").SendAsync(Message($"WARM-{p}-{i}"), CancellationToken.None);
+                await factory.Get($"P{p}", "Results").SendAsync(Message($"WARM-{RunId}-{p}-{i}"), CancellationToken.None);
             }
         }
 
@@ -68,7 +70,7 @@ internal static class Load
                     await Task.Delay(wait);
                 }
 
-                var id = $"LOAD-{p}-{n}";
+                var id = $"LOAD-{RunId}-{p}-{n}";
                 var scheduled = due;
                 sent[p]++;
                 inflight.Add(Task.Run(async () =>

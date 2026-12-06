@@ -29,9 +29,19 @@ Caveats: load generator and replicas share one machine; the SQL store ran on Loc
 - **Rotate a certificate — not run against Key Vault.** Hot rotation is covered by the Phase 3 integration tests with generated certificates; a real-vault rotation is still to do.
 - **Drop the Key Vault connection — not run against Key Vault.** Covered by the Phase 3 unit tests (last good certificate stays, failure counted); not repeated against a real vault.
 
-## Service Bus Standard at 500 msg/s — not run
+## Service Bus Standard at 500 msg/s — inconclusive (not ticked)
 
-Needs a Standard namespace. Until then the Service Bus store is verified only against the fake queue.
+Run 2026-12-05 against a real Standard namespace and the existing `mllp-messages` queue (sessions on, duplicate detection on with a 10-minute window), three worker processes with `Store: ServiceBus`, from the developer laptop.
+
+| Offered | Sustained | Acked `AA` | ACK p50 | ACK p95 | Throttled requests | Server errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| 500 msg/s | **76 msg/s** | 7,500 / 7,500 | 60.7 ms | 80.7 ms | 0 | 0 |
+
+What this shows: no throttling and no server errors, and every message was stored and acknowledged. What it does not show: whether Standard sustains 500 msg/s. The laptop-to-namespace round trip of about 60 ms, with one message in flight per connection, capped the rate at 76 msg/s, so the namespace was never offered peak load. The ACK p95 of 80.7 ms misses the 30 ms target for the same reason and says little about the service.
+
+To settle it, repeat the run from a VM or container in the namespace's region (the load tool and the replicas there). The decision rule stays: any throttled requests at 500 msg/s means raise the Premium decision.
+
+An earlier attempt reused message control IDs across runs, so the dedupe cache answered them without reaching Service Bus; that run was discarded and the tool now stamps each run with a unique ID. The queue holds roughly 16,000 synthetic test messages (7-day time-to-live).
 
 ## Defects found by this phase
 
