@@ -20,6 +20,7 @@
     <ProjectReference Include="..\..\src\MedIO.Mllp\MedIO.Mllp.csproj" />
     <ProjectReference Include="..\..\src\MedIO.Mllp.KeyVault\MedIO.Mllp.KeyVault.csproj" />
     <ProjectReference Include="..\..\src\MedIO.Mllp.Stores.Sql\MedIO.Mllp.Stores.Sql.csproj" />
+    <ProjectReference Include="..\..\src\MedIO.Mllp.Stores.ServiceBus\MedIO.Mllp.Stores.ServiceBus.csproj" />
   </ItemGroup>
 
   <ItemGroup>
