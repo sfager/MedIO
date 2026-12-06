@@ -240,7 +240,7 @@ public interface IMllpMessageStore
 
 **v1 scope:** ship `None` plus the Azure Service Bus and SQL providers. Every provider dedupes on sender + MSH-10, because client retries can resend a message that was stored but whose ACK was lost. Store latency adds directly to the round trip, which is why store-backed feeds use 2–3 connections.
 
-**Dedupe cache** — for `Store: None` feeds, the library offers `IMllpDedupeCache`, keyed on sender (MSH-3/MSH-4) + MSH-10 with a 10-minute window by default. A duplicate gets the original ACK code again and is not passed to the handler.
+**Dedupe cache** — `IMllpDedupeCache`, keyed on partner + sender (MSH-3/MSH-4) + MSH-10 with a 10-minute window by default, applies to all feeds (ADR 0014). Flow: cache, then store, then handler. A duplicate gets the original ACK code again (`AA`/`AE`; `AR` is never cached) and is not passed to the handler. A store failure answers `AR`; a cache failure fails open. The distributed cache (`MedIO.Mllp.Dedupe.Redis`) cannot set-if-absent, so simultaneous duplicates on different replicas can both miss it.
 
 - `InMemory` (default for single-replica hosts): fast, but each replica has its own cache. A client that times out and reconnects may land on a different replica, so most retries would be missed with 3 replicas.
 - `Distributed`: uses `IDistributedCache` (Azure Cache for Redis), shared by all replicas. Recommended whenever more than one replica runs.
@@ -276,7 +276,7 @@ All settings bind through `IOptions<T>` from `appsettings.json`, environment var
 
 **Logging** — `ILogger` with structured fields: connection ID, remote endpoint, partner, feed, MSH-9, MSH-10, ACK code, duration. No payloads (see Security).
 
-**Metrics** — `System.Diagnostics.Metrics` meter `MedIO.Mllp`, OpenTelemetry-style names (`mllp.messages.received`, `mllp.messages.sent`, `mllp.ack.duration`, `mllp.handler.duration`, `mllp.connections.active`, `mllp.framing.errors`, `mllp.connections.denied`, `mllp.certificates.refreshes`, `mllp.store.duration`, `mllp.dedupe.hits`).
+**Metrics** — `System.Diagnostics.Metrics` meter `MedIO.Mllp`, OpenTelemetry-style names (`mllp.messages.received`, `mllp.messages.sent`, `mllp.ack.duration`, `mllp.handler.duration`, `mllp.connections.active`, `mllp.framing.errors`, `mllp.connections.denied`, `mllp.certificates.refreshes`, `mllp.store.duration`, `mllp.dedupe.hits`, `mllp.store.purged`).
 
 **Tracing** — an `ActivitySource` span per message on both sides, exported via OpenTelemetry to Application Insights. HL7 has no trace-context field, so traces link by MSH-10 rather than propagating context.
 
@@ -331,7 +331,7 @@ All message metrics come from the `mllp.*` OpenTelemetry metrics and are evaluat
 | --- | --- | --- |
 | Decision records | MADR, numbered, immutable once accepted; a change supersedes with a new ADR | `docs/adr/0006-message-store-providers.md` |
 | C# code | .NET Framework Design Guidelines and C# coding conventions; root namespace `MedIO.Mllp` | `IMllpMessageStore`, `SendAsync` |
-| NuGet packages | `MedIO.Product.Feature`; optional dependencies in their own package | `MedIO.Mllp`, `MedIO.Mllp.Stores.ServiceBus`, `MedIO.Mllp.Stores.Sql`, `MedIO.Mllp.KeyVault`, `MedIO.Mllp.Parsers.NHapi` |
+| NuGet packages | `MedIO.Product.Feature`; optional dependencies in their own package | `MedIO.Mllp`, `MedIO.Mllp.Stores.ServiceBus`, `MedIO.Mllp.Stores.Sql`, `MedIO.Mllp.KeyVault`, `MedIO.Mllp.Dedupe.Redis`, `MedIO.Mllp.Parsers.NHapi` |
 | Configuration | One section per partner and feed under `MedIO:Mllp` | `MedIO:Mllp:Partners:LabCorp:Feeds:Results` |
 | Azure resources | Cloud Adoption Framework: `<type>-<workload>-<env>-<region>-<instance>` | `sb-mllp-prod-eastus-001` |
 | Metrics and traces | OpenTelemetry semantic conventions, dotted lowercase | `mllp.messages.received` |

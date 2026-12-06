@@ -17,3 +17,4 @@ Decisions for the MedIO MLLP library, in [MADR](https://adr.github.io/madr/) for
 | [0011](0011-store-retention.md) | Configurable store retention, 7 days by default | Accepted |
 | [0012](0012-server-listen-endpoints-and-feed-matching.md) | Server listen endpoints and sender matching are separate settings | Accepted |
 | [0013](0013-key-vault-package-allowlists-and-redacted-debug.md) | Key Vault in its own package; allowlist shape; redacted debug mode | Accepted |
+| [0014](0014-store-flow-dedupe-and-package-semantics.md) | Store flow, dedupe semantics and Phase 4 packages | Accepted |

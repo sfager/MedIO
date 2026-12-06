@@ -81,11 +81,11 @@ Replace test certificates with Key Vault and prove rotation works under traffic.
 
 Add store-and-forward and duplicate handling. Depends on the Phase 2 server, because the ACK waits on the store.
 
-- [ ] `IMllpMessageStore` contract with dedupe on sender + MSH-10
-- [ ] `MedIO.Mllp.Stores.Sql`: schema and migration, insert-then-ACK, index on sender + MSH-10 and received time, hourly batched purge (7-day default)
-- [ ] `MedIO.Mllp.Stores.ServiceBus`: send-then-ACK, sessions keyed by partition key, default message TTL = retention, dead-letter purge job
-- [ ] `IMllpDedupeCache`: `InMemory` and `Distributed` (Azure Cache for Redis), 10-minute window, original ACK returned for duplicates
-- [ ] Metrics: store write duration, dedupe hits, purge counts
+- [x] `IMllpMessageStore` contract with dedupe on sender + MSH-10
+- [x] `MedIO.Mllp.Stores.Sql`: schema and migration, insert-then-ACK, index on sender + MSH-10 and received time, hourly batched purge (7-day default)
+- [x] `MedIO.Mllp.Stores.ServiceBus`: send-then-ACK, sessions keyed by partition key, default message TTL = retention, dead-letter purge job
+- [x] `IMllpDedupeCache`: `InMemory` and `Distributed` (Azure Cache for Redis), 10-minute window, original ACK returned for duplicates
+- [x] Metrics: store write duration, dedupe hits, purge counts
 
 **Exit criteria:** a retried message is stored and handled once with both providers and with the distributed cache across 3 replicas; data older than 7 days is purged, dead letters included.
 
