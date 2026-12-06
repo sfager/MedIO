@@ -147,6 +147,23 @@ public class Hl7EncodingsTests
     }
 
     [Test]
+    public void Strict_UnrepresentableCharacter_ThrowsInsteadOfReplacing()
+    {
+        var strict = Hl7Encodings.Strict(Hl7Encodings.Get(MessageEncoding.Ascii));
+
+        Assert.Throws<EncoderFallbackException>(() => strict.GetBytes("café"));
+    }
+
+    [Test]
+    public void Strict_Utf8_RoundTripsAndDoesNotChangeTheSharedInstance()
+    {
+        var shared = Hl7Encodings.Get(MessageEncoding.Ascii);
+        _ = Hl7Encodings.Strict(shared);
+
+        Assert.That(shared.GetBytes("café"), Is.EqualTo("caf?"u8.ToArray()));
+    }
+
+    [Test]
     public void Get_UndefinedValue_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => Hl7Encodings.Get((MessageEncoding)99));

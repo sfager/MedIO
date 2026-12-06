@@ -1,3 +1,4 @@
+using MedIO.Mllp.Client;
 using MedIO.Mllp.Parsing;
 using MedIO.Mllp.Security;
 using MedIO.Mllp.Server;
@@ -34,6 +35,22 @@ public static class MllpBuilderExtensions
             sp.GetService<IMllpCertificateProvider>(),
             sp.GetRequiredService<ILogger<MllpServer>>()));
         services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService>(sp => sp.GetRequiredService<MllpServer>());
+        return builder;
+    }
+
+    /// <summary>Registers <see cref="IMllpClientFactory"/>, which hands out a client per partner feed.</summary>
+    public static IMllpBuilder AddMllpClient(this IMllpBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var services = builder.Services;
+        AddSharedServices(services);
+        services.TryAddSingleton<IMllpClientFactory>(sp => new MllpClientFactory(
+            sp.GetRequiredService<IMllpFeedCatalog>(),
+            sp.GetRequiredService<IOptions<MllpOptions>>(),
+            sp.GetRequiredService<MllpParserRegistry>(),
+            sp.GetRequiredService<IMllpCertificateValidator>(),
+            sp.GetService<IMllpCertificateProvider>(),
+            sp.GetRequiredService<ILogger<MllpClient>>()));
         return builder;
     }
 

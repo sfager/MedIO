@@ -27,6 +27,14 @@ internal static class Hl7Encodings
         return TryMap(ReadCharacterSet(rawMessage), fallback, out encoding);
     }
 
+    /// <summary>A copy of <paramref name="encoding"/> that throws on characters it cannot represent, for messages we send: they must never be silently altered.</summary>
+    public static Encoding Strict(Encoding encoding)
+    {
+        var strict = (Encoding)encoding.Clone();
+        strict.EncoderFallback = EncoderFallback.ExceptionFallback;
+        return strict;
+    }
+
     /// <summary>Maps an MSH-18 value (or blank) to an encoding, falling back to <paramref name="fallback"/> when blank.</summary>
     /// <returns><see langword="false"/> when the value names an unsupported encoding.</returns>
     public static bool TryMap(string? characterSet, MessageEncoding fallback, out Encoding encoding)
