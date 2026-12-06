@@ -5,6 +5,7 @@ using MedIO.Mllp.Configuration;
 using MedIO.Mllp.Diagnostics;
 using MedIO.Mllp.Parsing;
 using MedIO.Mllp.Security;
+using MedIO.Mllp.Storage;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -30,6 +31,8 @@ public sealed class MllpServer : BackgroundService
     private readonly IMllpCertificateValidator _validator;
     private readonly IMllpCertificateProvider? _certificates;
     private readonly MllpDebugGate? _debug;
+    private readonly MllpStoreRegistry? _stores;
+    private readonly IMllpDedupeCache? _dedupe;
     private readonly ILogger<MllpServer> _logger;
 
     private readonly CancellationTokenSource _drain = new();
@@ -47,10 +50,14 @@ public sealed class MllpServer : BackgroundService
         IMllpCertificateValidator validator,
         IMllpCertificateProvider? certificates,
         ILogger<MllpServer> logger,
-        MllpDebugGate? debug = null)
+        MllpDebugGate? debug = null,
+        MllpStoreRegistry? stores = null,
+        IMllpDedupeCache? dedupe = null)
     {
         _catalog = catalog;
         _debug = debug;
+        _stores = stores;
+        _dedupe = dedupe;
         _options = options.Value;
         _handler = handler;
         _parsers = parsers;
@@ -175,6 +182,13 @@ public sealed class MllpServer : BackgroundService
             parsers[MllpListener.Key(feed.PartnerName, feed.FeedName)] = _parsers.Get(feed.Parser);
         }
 
+        var storesByFeed = new Dictionary<string, IMllpMessageStore>(StringComparer.OrdinalIgnoreCase);
+        foreach (var feed in feeds.Where(f => !MllpStoreRegistry.IsNone(f.Store)))
+        {
+            storesByFeed[MllpListener.Key(feed.PartnerName, feed.FeedName)] = (_stores ?? throw new InvalidOperationException($"Feed '{feed.PartnerName}/{feed.FeedName}' uses Store '{feed.Store}', but no stores are registered."))
+                .Get(feed.Store);
+        }
+
         var address = await ResolveAsync(endpoint.Host, cancellationToken);
         var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
         try
@@ -202,6 +216,7 @@ public sealed class MllpServer : BackgroundService
             Feeds = feeds,
             Router = new MllpFeedRouter(feeds),
             Parsers = parsers,
+            Stores = storesByFeed,
             Transport = first.Transport,
             CertificateRef = first.CertificateRef,
             RequireClientCertificate = first.RequireClientCertificate,
@@ -277,7 +292,7 @@ public sealed class MllpServer : BackgroundService
         var id = Interlocked.Increment(ref _nextConnectionId);
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _connections[id] = finished.Task;
-        var connection = new MllpConnection(client, listener, _handler, _certificates, _validator, _logger, _debug);
+        var connection = new MllpConnection(client, listener, _handler, _certificates, _validator, _logger, _debug, _dedupe, _options.DedupeWindow);
         _ = Task.Run(async () =>
         {
             MllpTelemetry.ActiveConnections.Add(1);

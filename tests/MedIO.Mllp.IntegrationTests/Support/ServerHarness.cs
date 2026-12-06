@@ -69,7 +69,8 @@ internal sealed class ServerHarness : IAsyncDisposable
         Action<MllpOptions> configure,
         RecordingHandler? handler = null,
         IMllpCertificateProvider? certificates = null,
-        IMllpCertificateValidator? validator = null)
+        IMllpCertificateValidator? validator = null,
+        Action<IServiceCollection, IMllpBuilder>? extend = null)
     {
         handler ??= new RecordingHandler();
         var logs = new LogSink();
@@ -87,7 +88,8 @@ internal sealed class ServerHarness : IAsyncDisposable
             services.AddSingleton(validator);
         }
 
-        services.AddMllp(configure).AddMllpServer();
+        var builder = services.AddMllp(configure).AddMllpServer();
+        extend?.Invoke(services, builder);
         var provider = services.BuildServiceProvider();
         var server = provider.GetRequiredService<MllpServer>();
         await server.StartAsync(CancellationToken.None);

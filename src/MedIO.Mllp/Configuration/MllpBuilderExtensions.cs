@@ -2,6 +2,7 @@ using MedIO.Mllp.Diagnostics;
 using MedIO.Mllp.Client;
 using MedIO.Mllp.Parsing;
 using MedIO.Mllp.Security;
+using MedIO.Mllp.Storage;
 using MedIO.Mllp.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -35,7 +36,9 @@ public static class MllpBuilderExtensions
             sp.GetRequiredService<IMllpCertificateValidator>(),
             sp.GetService<IMllpCertificateProvider>(),
             sp.GetRequiredService<ILogger<MllpServer>>(),
-            sp.GetRequiredService<MllpDebugGate>()));
+            sp.GetRequiredService<MllpDebugGate>(),
+            sp.GetRequiredService<MllpStoreRegistry>(),
+            sp.GetRequiredService<IMllpDedupeCache>()));
         services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService>(sp => sp.GetRequiredService<MllpServer>());
         return builder;
     }
@@ -77,10 +80,41 @@ public static class MllpBuilderExtensions
         return builder;
     }
 
+    /// <summary>Registers a store that feeds select by name with <c>Store</c>. The store must be safe to call from many connections at once.</summary>
+    public static IMllpBuilder AddMllpMessageStore<TStore>(this IMllpBuilder builder, string name)
+        where TStore : class, IMllpMessageStore
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (MllpStoreRegistry.IsNone(name))
+        {
+            throw new ArgumentException("'None' is reserved for feeds whose handler owns durability.", nameof(name));
+        }
+
+        builder.Services.TryAddSingleton<TStore>();
+        builder.Services.AddSingleton(new MllpStoreRegistration(name, typeof(TStore)));
+        return builder;
+    }
+
+    /// <summary>
+    /// Shares the dedupe cache between replicas through the registered <see cref="Microsoft.Extensions.Caching.Distributed.IDistributedCache"/>
+    /// (Azure Cache for Redis in production), replacing the per-process default. Use it whenever more than one replica runs.
+    /// </summary>
+    public static IMllpBuilder AddMllpDistributedDedupeCache(this IMllpBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.RemoveAll<IMllpDedupeCache>();
+        builder.Services.AddSingleton<IMllpDedupeCache>(sp => new DistributedDedupeCache(
+            sp.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>()));
+        return builder;
+    }
+
     internal static void AddSharedServices(IServiceCollection services)
     {
         services.TryAddSingleton<IMllpCertificateValidator, DefaultMllpCertificateValidator>();
         services.TryAddSingleton<MllpParserRegistry>();
         services.TryAddSingleton<MllpDebugGate>();
+        services.TryAddSingleton<MllpStoreRegistry>();
+        services.TryAddSingleton<IMllpDedupeCache, InMemoryDedupeCache>();
     }
 }

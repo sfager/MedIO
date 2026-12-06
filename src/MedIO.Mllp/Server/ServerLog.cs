@@ -24,6 +24,15 @@ internal static partial class ServerLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Connection {ConnectionId} from {Remote}: client certificate (subject {Subject}) is not on the allowlist")]
     public static partial void ClientCertificateNotAllowed(ILogger logger, string connectionId, string remote, string subject);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connection {ConnectionId} {Partner}/{Feed} {MessageType} (MSH-10 {ControlId}): duplicate answered {AckCode} from the {Source}, not handled again")]
+    public static partial void DuplicateAnswered(ILogger logger, string connectionId, string partner, string feed, string messageType, string controlId, AckCode ackCode, string source);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Connection {ConnectionId} {Partner}/{Feed} {MessageType} (MSH-10 {ControlId}): saving to the store failed; answering AR so the sender retries")]
+    public static partial void StoreFailed(ILogger logger, Exception exception, string connectionId, string partner, string feed, string messageType, string controlId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Connection {ConnectionId} {Partner}/{Feed}: the dedupe cache failed ({Operation}); continuing without it")]
+    public static partial void DedupeCacheFailed(ILogger logger, Exception exception, string connectionId, string partner, string feed, string operation);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Connection {ConnectionId} {MessageType} (MSH-10 {ControlId}): structure {Structure}")]
     public static partial void MessageStructure(ILogger logger, string connectionId, string messageType, string controlId, string structure);
 

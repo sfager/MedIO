@@ -21,6 +21,9 @@ public static class MllpTelemetry
     /// <summary>Tag: the ACK code (<c>AA</c>, <c>AE</c>, <c>AR</c>, ...).</summary>
     public const string AckCodeTag = "mllp.ack.code";
 
+    /// <summary>Tag: the outcome of an operation (<c>saved</c>, <c>duplicate</c>, <c>failed</c>, <c>success</c>).</summary>
+    public const string ResultTag = "mllp.result";
+
     /// <summary>Tag: why a framing error happened (<c>oversize</c>, <c>malformed</c>, <c>truncated</c>, <c>junk</c>).</summary>
     public const string ReasonTag = "mllp.reason";
 
@@ -57,6 +60,15 @@ public static class MllpTelemetry
 
     internal static readonly Counter<long> CertificateRefreshes =
         Meter.CreateCounter<long>("mllp.certificates.refreshes", "{refresh}", "Certificate refreshes from Key Vault, by result (success or failure). Alert on failures.");
+
+    internal static readonly Histogram<double> StoreDuration =
+        Meter.CreateHistogram<double>("mllp.store.duration", "s", "Time to save a message to its store, by result (saved, duplicate, failed).");
+
+    internal static readonly Counter<long> DedupeHits =
+        Meter.CreateCounter<long>("mllp.dedupe.hits", "{message}", "Duplicate messages answered without being handled again, by source (cache or store).");
+
+    internal static readonly Counter<long> StorePurged =
+        Meter.CreateCounter<long>("mllp.store.purged", "{message}", "Messages removed from a store because they were older than Retention, by store and kind (message or dead_letter).");
 
     internal static readonly Counter<long> Retries =
         Meter.CreateCounter<long>("mllp.retries", "{retry}", "Client send attempts repeated after a failure or AR/CR.");

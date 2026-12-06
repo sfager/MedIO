@@ -14,6 +14,7 @@ using MedIO.Mllp.Framing;
 using MedIO.Mllp.Net;
 using MedIO.Mllp.Parsing;
 using MedIO.Mllp.Security;
+using MedIO.Mllp.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace MedIO.Mllp.Server;
@@ -30,6 +31,9 @@ internal sealed class MllpListener
     public required MllpFeedRouter Router { get; init; }
 
     public required IReadOnlyDictionary<string, IHl7Parser> Parsers { get; init; }
+
+    /// <summary>The store of each feed that has one, by <see cref="Key"/>; feeds with <c>Store: None</c> are absent.</summary>
+    public IReadOnlyDictionary<string, IMllpMessageStore> Stores { get; init; } = new Dictionary<string, IMllpMessageStore>();
 
     public required MllpTransport Transport { get; init; }
 
@@ -69,6 +73,8 @@ internal sealed class MllpConnection
     private readonly IMllpCertificateValidator _validator;
     private readonly ILogger _logger;
     private readonly MllpDebugGate? _debug;
+    private readonly IMllpDedupeCache? _dedupe;
+    private readonly TimeSpan _dedupeWindow;
     private readonly AckBuilder _acks = new();
     private readonly string _remote;
     private readonly string _listenEndpoint;
@@ -81,7 +87,9 @@ internal sealed class MllpConnection
         IMllpCertificateProvider? certificates,
         IMllpCertificateValidator validator,
         ILogger logger,
-        MllpDebugGate? debug = null)
+        MllpDebugGate? debug = null,
+        IMllpDedupeCache? dedupe = null,
+        TimeSpan dedupeWindow = default)
     {
         _socket = socket;
         _listener = listener;
@@ -89,6 +97,8 @@ internal sealed class MllpConnection
         _certificates = certificates;
         _validator = validator;
         _debug = debug;
+        _dedupe = dedupe;
+        _dedupeWindow = dedupeWindow > TimeSpan.Zero ? dedupeWindow : TimeSpan.FromMinutes(10);
         _logger = logger;
         _remoteEndPoint = socket.RemoteEndPoint;
         _remote = _remoteEndPoint?.ToString() ?? "unknown";
@@ -334,10 +344,40 @@ internal sealed class MllpConnection
             ServerLog.MessageStructure(_logger, Id, header.MessageType, header.ControlId, structure);
         }
 
-        var outcome = await DispatchAsync(feed, parser, header, text, hardStop);
+        var stored = new StoredMessage
+        {
+            Partner = feed.PartnerName,
+            Feed = feed.FeedName,
+            SenderApplication = header.SendingApplication,
+            SenderFacility = header.SendingFacility,
+            MessageType = header.MessageType,
+            ControlId = header.ControlId,
+            PartitionKey = feed.PartitionKey switch
+            {
+                PartitionKeyField.Pid3 => header.PatientId,
+                PartitionKeyField.Pv119 => header.VisitNumber,
+                _ => null,
+            },
+            Text = text,
+            ReceivedAt = DateTimeOffset.UtcNow,
+        };
+
+        // Order: dedupe cache, then the feed's store, then the handler. The first two can answer on their own.
+        var early = await AnswerWithoutHandlerAsync(feed, stored, hardStop);
+        if (early.Abort)
+        {
+            return false; // the server is shutting down hard; the sender will retry
+        }
+
+        var outcome = early.Result ?? await DispatchAsync(feed, parser, header, text, hardStop);
         if (outcome is null)
         {
             return false; // the server is shutting down hard; the sender will retry
+        }
+
+        if (early.Result is null || early.RememberResult)
+        {
+            await RememberAsync(feed, stored.DedupeKey, outcome.Code, hardStop);
         }
 
         var duration = Stopwatch.GetElapsedTime(started);
@@ -346,6 +386,98 @@ internal sealed class MllpConnection
         AckError? error = result.Code == AckCode.AA ? null : new AckError("207", result.Reason ?? AckError.ApplicationInternalError.Text);
         activity?.SetTag(MllpTelemetry.AckCodeTag, result.Code.ToString());
         return await SendAckAsync(writer, header, result.Code, error, encoding, feed.PartnerName, feed.FeedName, payload.Length, duration.TotalMilliseconds, hardStop);
+    }
+
+    private readonly record struct EarlyAnswer(MllpHandlerResult? Result, bool RememberResult, bool Abort);
+
+    /// <summary>
+    /// Consults the dedupe cache, then saves to the feed's store. A cache hit or a store duplicate answers the message here, so the
+    /// handler never sees a retry. A store failure answers <c>AR</c> so the sender retries. A cache failure is logged and ignored.
+    /// </summary>
+    private async Task<EarlyAnswer> AnswerWithoutHandlerAsync(MllpFeedSettings feed, StoredMessage message, CancellationToken hardStop)
+    {
+        try
+        {
+            if (_dedupe is not null)
+            {
+                AckCode? seen = null;
+                try
+                {
+                    seen = await _dedupe.TryGetAsync(message.DedupeKey, hardStop);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    ServerLog.DedupeCacheFailed(_logger, ex, Id, feed.PartnerName, feed.FeedName, "read");
+                }
+
+                if (seen is { } code)
+                {
+                    MllpTelemetry.DedupeHits.Add(1, new TagList { { MllpTelemetry.PartnerTag, feed.PartnerName }, { MllpTelemetry.FeedTag, feed.FeedName }, { "mllp.source", "cache" } });
+                    ServerLog.DuplicateAnswered(_logger, Id, feed.PartnerName, feed.FeedName, message.MessageType, message.ControlId, code, "cache");
+                    return new EarlyAnswer(ResultFor(code), false, false);
+                }
+            }
+
+            if (!_listener.Stores.TryGetValue(MllpListener.Key(feed.PartnerName, feed.FeedName), out var store))
+            {
+                return default;
+            }
+
+            var started = Stopwatch.GetTimestamp();
+            bool saved;
+            try
+            {
+                saved = await store.SaveAsync(message, hardStop);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                MllpTelemetry.StoreDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, StoreTags(feed, "failed"));
+                ServerLog.StoreFailed(_logger, ex, Id, feed.PartnerName, feed.FeedName, message.MessageType, message.ControlId);
+                return new EarlyAnswer(MllpHandlerResult.Reject("Message store unavailable"), false, false);
+            }
+
+            MllpTelemetry.StoreDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, StoreTags(feed, saved ? "saved" : "duplicate"));
+            if (saved)
+            {
+                return default;
+            }
+
+            MllpTelemetry.DedupeHits.Add(1, new TagList { { MllpTelemetry.PartnerTag, feed.PartnerName }, { MllpTelemetry.FeedTag, feed.FeedName }, { "mllp.source", "store" } });
+            ServerLog.DuplicateAnswered(_logger, Id, feed.PartnerName, feed.FeedName, message.MessageType, message.ControlId, AckCode.AA, "store");
+            return new EarlyAnswer(MllpHandlerResult.Accept(), true, false);
+        }
+        catch (OperationCanceledException) when (hardStop.IsCancellationRequested)
+        {
+            return new EarlyAnswer(null, false, true);
+        }
+    }
+
+    private static TagList StoreTags(MllpFeedSettings feed, string result) =>
+        new() { { MllpTelemetry.PartnerTag, feed.PartnerName }, { MllpTelemetry.FeedTag, feed.FeedName }, { MllpTelemetry.ResultTag, result } };
+
+    private static MllpHandlerResult ResultFor(AckCode code) =>
+        code == AckCode.AA ? MllpHandlerResult.Accept() : MllpHandlerResult.Error($"Duplicate of a message already answered {code}");
+
+    /// <summary>Remembers <c>AA</c> and <c>AE</c> for the dedupe window; an <c>AR</c> asks for a retry, so it is never remembered.</summary>
+    private async Task RememberAsync(MllpFeedSettings feed, string key, AckCode code, CancellationToken hardStop)
+    {
+        if (_dedupe is null || code is not (AckCode.AA or AckCode.AE))
+        {
+            return;
+        }
+
+        try
+        {
+            await _dedupe.SetAsync(key, code, _dedupeWindow, hardStop);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ServerLog.DedupeCacheFailed(_logger, ex, Id, feed.PartnerName, feed.FeedName, "write");
+        }
+        catch (OperationCanceledException) when (hardStop.IsCancellationRequested)
+        {
+            // Shutting down; the message was answered, and the worst case is one extra handling on a retry.
+        }
     }
 
     /// <returns>The handler's result, or <see langword="null"/> if a hard stop cancelled the wait.</returns>
