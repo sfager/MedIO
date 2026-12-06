@@ -17,6 +17,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="MedIO.Mllp.Tests" />
     <InternalsVisibleTo Include="MedIO.Mllp.KeyVault" />
+    <InternalsVisibleTo Include="MedIO.Mllp.Stores.Sql" />
+    <InternalsVisibleTo Include="MedIO.Mllp.Stores.ServiceBus" />
     <InternalsVisibleTo Include="MedIO.Mllp.IntegrationTests" />
   </ItemGroup>
 
