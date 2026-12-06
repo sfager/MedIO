@@ -1,0 +1,64 @@
+# Every value here is a placeholder or a safe default. Real registry names, identities and secrets come from
+# your deployment pipeline or `--set`; none belong in this repo.
+
+replicaCount: 3
+
+image:
+  repository: REGISTRY.azurecr.io/medio-mllp-worker   # placeholder
+  tag: ""                                              # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+# MLLP port inside the container and on the load balancer.
+port: 2575
+
+service:
+  type: LoadBalancer
+  # Internal load balancer (private IP in the AKS VNet). Set false for a public IP.
+  internal: true
+  # Optional: a subnet for the internal LB, and a fixed private IP for partners that pin an address.
+  internalSubnet: ""
+  loadBalancerIP: ""
+  # Azure Load Balancer drops idle TCP flows after this many minutes (4 to 100, default 4). The library sends TCP
+  # keepalives every 60 s, well below the 4-minute default, so idle partner connections survive. If you raise this value
+  # nothing else needs to change; if you ever lower it below 2 minutes, the keepalive in SocketTuning must come down too.
+  idleTimeoutMinutes: 4
+  # Local keeps the partner's real source address, which AllowedRemoteNetworks and logs rely on.
+  externalTrafficPolicy: Local
+
+# Pods stop accepting, finish in-flight messages and close within the grace period (default 30 s), so allow more than
+# that before Kubernetes sends SIGKILL.
+terminationGracePeriodSeconds: 45
+
+podDisruptionBudget:
+  minAvailable: 2
+
+# Settings become MEDIO__... environment variables through a ConfigMap, e.g. MedIO__Mllp__Partners__Lab__Listen.
+# Use a double underscore for each level of nesting.
+config:
+  MedIO__Mllp__ShutdownGracePeriod: "00:00:30"
+  MedIO__Mllp__Partners__SamplePartner__Listen: "0.0.0.0:2575"
+  MedIO__Mllp__Partners__SamplePartner__Transport: "MutualTls"
+  MedIO__Mllp__Partners__SamplePartner__CertificateRef: "mllp-server"
+  MedIO__Mllp__Partners__SamplePartner__Feeds__Results__Preset: "Results"
+  MedIO__KeyVault__VaultUri: ""   # placeholder, e.g. https://<vault>.vault.azure.net/
+
+# Names of existing Kubernetes Secrets whose keys are loaded as environment variables (SQL connection string,
+# Application Insights connection string, ...). Create them from Key Vault with the CSI driver or your pipeline.
+existingSecrets: []
+
+# AKS workload identity, so the pod reaches Key Vault, Service Bus and SQL without stored credentials.
+serviceAccount:
+  create: true
+  annotations: {}            # azure.workload.identity/client-id: <managed identity client id>
+podLabels:
+  azure.workload.identity/use: "true"
+
+resources:
+  requests: { cpu: 250m, memory: 256Mi }
+  limits: { memory: 512Mi }
+
+# One replica per node where possible, so a node failure takes out at most one of the three.
+topologySpread: true
+
+nodeSelector: {}
+tolerations: []
