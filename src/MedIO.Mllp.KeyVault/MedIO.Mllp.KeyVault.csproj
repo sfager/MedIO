@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Loads MedIO.Mllp TLS certificates from Azure Key Vault and rotates them without a restart.</Description>
+    <RootNamespace>MedIO.Mllp.KeyVault</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Azure.Identity" />
+    <PackageReference Include="Azure.Security.KeyVault.Certificates" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MedIO.Mllp\MedIO.Mllp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MedIO.Mllp.Tests" />
+    <InternalsVisibleTo Include="MedIO.Mllp.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

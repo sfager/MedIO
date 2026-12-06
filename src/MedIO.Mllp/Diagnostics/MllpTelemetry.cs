@@ -55,6 +55,9 @@ public static class MllpTelemetry
     internal static readonly Histogram<double> AckDuration =
         Meter.CreateHistogram<double>("mllp.ack.duration", "s", "Client round trip from first byte written to ACK read.");
 
+    internal static readonly Counter<long> CertificateRefreshes =
+        Meter.CreateCounter<long>("mllp.certificates.refreshes", "{refresh}", "Certificate refreshes from Key Vault, by result (success or failure). Alert on failures.");
+
     internal static readonly Counter<long> Retries =
         Meter.CreateCounter<long>("mllp.retries", "{retry}", "Client send attempts repeated after a failure or AR/CR.");
 

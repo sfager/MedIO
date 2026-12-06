@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MedIO.Mllp\MedIO.Mllp.csproj" />
+    <ProjectReference Include="..\..\src\MedIO.Mllp.KeyVault\MedIO.Mllp.KeyVault.csproj" />
   </ItemGroup>
 
   <ItemGroup>
