@@ -702,9 +702,20 @@ internal sealed class MllpConnection
         MllpTelemetry.AcksSent.Add(1, new TagList { { MllpTelemetry.PartnerTag, partner }, { MllpTelemetry.FeedTag, feed }, { MllpTelemetry.AckCodeTag, code.ToString() } });
         if (measureLatency)
         {
+            var elapsed = Stopwatch.GetElapsedTime(_receivedAt);
             MllpTelemetry.ServerAckDuration.Record(
-                Stopwatch.GetElapsedTime(_receivedAt).TotalSeconds,
+                elapsed.TotalSeconds,
                 new TagList { { MllpTelemetry.PartnerTag, partner }, { MllpTelemetry.FeedTag, feed }, { MllpTelemetry.StoreTag, _storeTag } });
+            var target = _storeTag == "none" ? MllpTelemetry.StorelessAckTarget : MllpTelemetry.StoredAckTarget;
+            MllpTelemetry.ServerAckSlo.Add(
+                1,
+                new TagList
+                {
+                    { MllpTelemetry.PartnerTag, partner },
+                    { MllpTelemetry.FeedTag, feed },
+                    { MllpTelemetry.StoreTag, _storeTag },
+                    { MllpTelemetry.SloTag, elapsed <= target ? "met" : "missed" },
+                });
         }
 
         if (code is AckCode.CA or AckCode.CE or AckCode.CR)

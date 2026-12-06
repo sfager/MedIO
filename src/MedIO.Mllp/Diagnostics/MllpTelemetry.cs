@@ -27,6 +27,15 @@ public static class MllpTelemetry
     /// <summary>Tag: why a framing error happened (<c>oversize</c>, <c>malformed</c>, <c>truncated</c>, <c>junk</c>).</summary>
     public const string ReasonTag = "mllp.reason";
 
+    /// <summary>Tag: <c>met</c> or <c>missed</c>, whether an ACK met its latency target.</summary>
+    public const string SloTag = "mllp.slo";
+
+    /// <summary>The ACK latency target for a feed without a store (design: p95 within 10 ms).</summary>
+    public static readonly TimeSpan StorelessAckTarget = TimeSpan.FromMilliseconds(10);
+
+    /// <summary>The ACK latency target for a store-backed feed (design: p95 within 30 ms).</summary>
+    public static readonly TimeSpan StoredAckTarget = TimeSpan.FromMilliseconds(30);
+
     /// <summary>Tag: <c>stored</c> for a store-backed feed, <c>none</c> for <c>Store: None</c>. Selects the 30 ms or 10 ms ACK SLO.</summary>
     public const string StoreTag = "mllp.store";
 
@@ -57,6 +66,9 @@ public static class MllpTelemetry
 
     internal static readonly Histogram<double> ServerAckDuration =
         Meter.CreateHistogram<double>("mllp.server.ack.duration", "s", "Server time from a frame being read to its first ACK being written, by store (stored or none). Deferred application ACKs are excluded.");
+
+    internal static readonly Counter<long> ServerAckSlo =
+        Meter.CreateCounter<long>("mllp.server.ack.slo", "{ack}", "Server first ACKs by whether they met the latency target (10 ms for store-less feeds, 30 ms for store-backed), tag mllp.slo = met or missed. p95 within target means met / total >= 0.95; unlike a histogram this survives exporters that drop bucket data.");
 
     internal static readonly Counter<long> MessagesSent =
         Meter.CreateCounter<long>("mllp.messages.sent", "{message}", "HL7 messages sent by the client and acknowledged, by ACK code.");

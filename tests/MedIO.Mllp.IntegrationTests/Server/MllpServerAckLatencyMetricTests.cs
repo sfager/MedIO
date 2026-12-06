@@ -60,4 +60,18 @@ public class MllpServerAckLatencyMetricTests
 
         Assert.That(metrics.Get("mllp.server.ack.duration|count", "mllp.partner=P", "mllp.feed=Results", $"{MllpTelemetry.StoreTag}=none"), Is.EqualTo(1));
     }
+
+    [Test]
+    public async Task EachFirstAck_IsCountedOnceAsMetOrMissed()
+    {
+        using var metrics = new MetricsCollector();
+        await using var server = await ServerHarness.StartAsync(ServerHarness.PlainResults());
+        await using var client = await RawMllpClient.ConnectAsync(server.PortOf());
+
+        await client.SendAsync(Hl7Samples.Message(controlId: "L-4"));
+        await client.ReadAckAsync();
+
+        long Slo(string outcome) => metrics.Get("mllp.server.ack.slo", "mllp.partner=P", "mllp.feed=Results", $"{MllpTelemetry.StoreTag}=none", $"{MllpTelemetry.SloTag}={outcome}");
+        Assert.That(Slo("met") + Slo("missed"), Is.EqualTo(1));
+    }
 }
