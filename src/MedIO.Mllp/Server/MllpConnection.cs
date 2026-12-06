@@ -208,7 +208,7 @@ internal sealed class MllpConnection
     private async Task ServeAsync(Stream stream, CancellationToken drain, CancellationToken hardStop)
     {
         var reader = new MllpFrameReader(PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true)), _listener.MaxMessageBytes);
-        var writer = new MllpFrameWriter(PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: true)));
+        using var writer = new AckChannel(new MllpFrameWriter(PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: true))));
         long reportedJunk = 0;
         var reportedMalformed = 0;
 
@@ -272,8 +272,13 @@ internal sealed class MllpConnection
     }
 
     /// <returns><see langword="false"/> when the connection must close.</returns>
-    private async Task<bool> ProcessAsync(byte[] payload, MllpFrameWriter writer, CancellationToken hardStop)
+    private async Task<bool> ProcessAsync(byte[] payload, AckChannel writer, CancellationToken hardStop)
     {
+        if (payload.Length == 1 && payload[0] is MllpFraming.CommitAck or MllpFraming.CommitNak)
+        {
+            return true; // a peer's transport-level commit ACK/NAK has nothing to answer
+        }
+
         // MSH is ASCII-safe in every supported encoding, so Latin-1 (one char per byte) is enough to route before decoding properly.
         Hl7Header routing;
         try
@@ -300,6 +305,7 @@ internal sealed class MllpConnection
             return await SendAckAsync(writer, routing, AckCode.AR, AckError.UnsupportedMessageType, ackEncoding, "none", "none", payload.Length, 0, hardStop);
         }
 
+        var plan = AckPlan.For(feed, routing);
         var tags = MllpTelemetry.Tags(feed.PartnerName, feed.FeedName);
         MllpTelemetry.MessagesReceived.Add(1, tags);
         using var activity = MllpTelemetry.ActivitySource.StartActivity("mllp.receive", ActivityKind.Server);
@@ -311,7 +317,7 @@ internal sealed class MllpConnection
         if (!Hl7Encodings.TryResolve(payload, feed.Encoding, out var encoding))
         {
             ServerLog.Unreadable(_logger, Id, feed.PartnerName, feed.FeedName, routing.MessageType, routing.ControlId, "unsupported MSH-18");
-            return await SendAckAsync(writer, routing, AckCode.AR, AckError.UnsupportedEncoding, Hl7Encodings.Get(feed.Encoding), feed.PartnerName, feed.FeedName, payload.Length, 0, hardStop);
+            return await RejectAsync(writer, plan, routing, AckError.UnsupportedEncoding, Hl7Encodings.Get(feed.Encoding), feed, payload.Length, hardStop);
         }
 
         string text;
@@ -322,7 +328,7 @@ internal sealed class MllpConnection
         catch (DecoderFallbackException)
         {
             ServerLog.Unreadable(_logger, Id, feed.PartnerName, feed.FeedName, routing.MessageType, routing.ControlId, "invalid bytes for the declared encoding");
-            return await SendAckAsync(writer, routing, AckCode.AR, AckError.UnsupportedEncoding, encoding, feed.PartnerName, feed.FeedName, payload.Length, 0, hardStop);
+            return await RejectAsync(writer, plan, routing, AckError.UnsupportedEncoding, encoding, feed, payload.Length, hardStop);
         }
 
         var parser = _listener.Parsers[MllpListener.Key(feed.PartnerName, feed.FeedName)];
@@ -334,7 +340,7 @@ internal sealed class MllpConnection
         catch (Hl7ParseException)
         {
             ServerLog.Unreadable(_logger, Id, feed.PartnerName, feed.FeedName, routing.MessageType, routing.ControlId, "unreadable MSH");
-            return await SendAckAsync(writer, routing, AckCode.AR, AckError.RequiredFieldMissing, encoding, feed.PartnerName, feed.FeedName, payload.Length, 0, hardStop);
+            return await RejectAsync(writer, plan, routing, AckError.RequiredFieldMissing, encoding, feed, payload.Length, hardStop);
         }
 
         var started = Stopwatch.GetTimestamp();
@@ -362,17 +368,45 @@ internal sealed class MllpConnection
             ReceivedAt = DateTimeOffset.UtcNow,
         };
 
-        // Order: dedupe cache, then the feed's store, then the handler. The first two can answer on their own.
+        // Order: dedupe cache, then the feed's store (together the "commit"), then the handler. The first two can answer on their own.
         var early = await AnswerWithoutHandlerAsync(feed, stored, hardStop);
         if (early.Abort)
         {
             return false; // the server is shutting down hard; the sender will retry
         }
 
-        var outcome = early.Result ?? await DispatchAsync(feed, parser, header, text, hardStop);
+        if (early.CommitFailed)
+        {
+            return await RefuseCommitAsync(writer, plan, header, early.Result?.Reason ?? "Message store unavailable", encoding, feed, payload.Length, hardStop);
+        }
+
+        if (!await SendCommitAsync(writer, plan, header, encoding, feed, payload.Length, hardStop))
+        {
+            return false;
+        }
+
+        var sender = plan.Enhanced
+            ? new ApplicationAckSender(this, writer, plan, header, encoding, feed, stored.DedupeKey, payload.Length, started)
+            : null;
+        var outcome = early.Result ?? await DispatchAsync(feed, parser, header, text, sender, hardStop);
         if (outcome is null)
         {
             return false; // the server is shutting down hard; the sender will retry
+        }
+
+        var duration = Stopwatch.GetElapsedTime(started);
+        MllpTelemetry.HandlerDuration.Record(duration.TotalSeconds, tags);
+        if (outcome.IsDeferred)
+        {
+            activity?.SetTag(MllpTelemetry.AckCodeTag, "deferred");
+            return true; // the handler sends the application ACK itself; the connection keeps reading
+        }
+
+        activity?.SetTag(MllpTelemetry.AckCodeTag, outcome.Code.ToString());
+        if (sender is not null)
+        {
+            // Enhanced: the application ACK is gated by MSH-16. If the handler already sent it through DeferredAck, do not send a second.
+            return sender.AlreadySent || await sender.SendAsync(outcome, early.Result is null || early.RememberResult, hardStop);
         }
 
         if (early.Result is null || early.RememberResult)
@@ -380,15 +414,116 @@ internal sealed class MllpConnection
             await RememberAsync(feed, stored.DedupeKey, outcome.Code, hardStop);
         }
 
-        var duration = Stopwatch.GetElapsedTime(started);
-        MllpTelemetry.HandlerDuration.Record(duration.TotalSeconds, tags);
-        var result = outcome;
-        AckError? error = result.Code == AckCode.AA ? null : new AckError("207", result.Reason ?? AckError.ApplicationInternalError.Text);
-        activity?.SetTag(MllpTelemetry.AckCodeTag, result.Code.ToString());
-        return await SendAckAsync(writer, header, result.Code, error, encoding, feed.PartnerName, feed.FeedName, payload.Length, duration.TotalMilliseconds, hardStop);
+        AckError? error = outcome.Code == AckCode.AA ? null : new AckError("207", outcome.Reason ?? AckError.ApplicationInternalError.Text);
+        return await SendAckAsync(writer, header, outcome.Code, error, encoding, feed.PartnerName, feed.FeedName, payload.Length, duration.TotalMilliseconds, hardStop);
     }
 
-    private readonly record struct EarlyAnswer(MllpHandlerResult? Result, bool RememberResult, bool Abort);
+    /// <summary>Sends the commit-level acknowledgements for a message that was committed: the Release 2 transport ACK, then <c>CA</c> if MSH-15 asks for it.</summary>
+    private async Task<bool> SendCommitAsync(AckChannel writer, AckPlan plan, Hl7Header header, Encoding encoding, MllpFeedSettings feed, int size, CancellationToken hardStop)
+    {
+        if (plan.Release2 && !await WriteTransportAckAsync(writer, MllpFraming.CommitAck, hardStop))
+        {
+            return false;
+        }
+
+        return !plan.Enhanced
+            || !plan.WantsCommit(AckCode.CA)
+            || await SendAckAsync(writer, header, AckCode.CA, null, encoding, feed.PartnerName, feed.FeedName, size, 0, hardStop);
+    }
+
+    /// <summary>The message could not be committed (the store is down): a Release 2 NAK, a commit reject (<c>CR</c>) in enhanced mode, otherwise <c>AR</c>. The sender should retry.</summary>
+    private async Task<bool> RefuseCommitAsync(AckChannel writer, AckPlan plan, Hl7Header header, string reason, Encoding encoding, MllpFeedSettings feed, int size, CancellationToken hardStop) =>
+        plan.Release2
+            ? await WriteTransportAckAsync(writer, MllpFraming.CommitNak, hardStop)
+            : await RejectAsync(writer, plan, header, new AckError("207", reason), encoding, feed, size, hardStop);
+
+    /// <summary>Refuses a message that cannot be read: <c>CR</c> in enhanced mode (if MSH-15 asks for a commit ACK), otherwise <c>AR</c>.</summary>
+    private async Task<bool> RejectAsync(AckChannel writer, AckPlan plan, Hl7Header header, AckError error, Encoding encoding, MllpFeedSettings feed, int size, CancellationToken hardStop)
+    {
+        if (!plan.Enhanced)
+        {
+            return await SendAckAsync(writer, header, AckCode.AR, error, encoding, feed.PartnerName, feed.FeedName, size, 0, hardStop);
+        }
+
+        return !plan.WantsCommit(AckCode.CR)
+            || await SendAckAsync(writer, header, AckCode.CR, error, encoding, feed.PartnerName, feed.FeedName, size, 0, hardStop);
+    }
+
+    private static async Task<bool> WriteTransportAckAsync(AckChannel writer, byte code, CancellationToken hardStop)
+    {
+        try
+        {
+            return await writer.WriteAsync(new[] { code }, hardStop);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Sends the application ACK of an enhanced-mode message, once, either when the handler returns or later through
+    /// <see cref="MllpMessage.DeferredAck"/>. MSH-16 decides whether anything is written.
+    /// </summary>
+    private sealed class ApplicationAckSender : IMllpDeferredAck
+    {
+        private readonly MllpConnection _connection;
+        private readonly AckChannel _writer;
+        private readonly AckPlan _plan;
+        private readonly Hl7Header _header;
+        private readonly Encoding _encoding;
+        private readonly MllpFeedSettings _feed;
+        private readonly string _dedupeKey;
+        private readonly int _size;
+        private readonly long _started;
+        private int _sent;
+
+        public ApplicationAckSender(MllpConnection connection, AckChannel writer, AckPlan plan, Hl7Header header, Encoding encoding, MllpFeedSettings feed, string dedupeKey, int size, long started)
+        {
+            _connection = connection;
+            _writer = writer;
+            _plan = plan;
+            _header = header;
+            _encoding = encoding;
+            _feed = feed;
+            _dedupeKey = dedupeKey;
+            _size = size;
+            _started = started;
+        }
+
+        public bool AlreadySent => Volatile.Read(ref _sent) == 1;
+
+        public ValueTask<bool> SendAsync(MllpHandlerResult result, CancellationToken ct) => SendAsync(result, remember: true, ct);
+
+        public async ValueTask<bool> SendAsync(MllpHandlerResult result, bool remember, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(result);
+            if (result.IsDeferred)
+            {
+                throw new ArgumentException("A deferred ACK cannot itself be deferred.", nameof(result));
+            }
+
+            if (Interlocked.Exchange(ref _sent, 1) == 1)
+            {
+                return false;
+            }
+
+            if (remember)
+            {
+                await _connection.RememberAsync(_feed, _dedupeKey, result.Code, ct);
+            }
+
+            if (!_plan.WantsApplication(result.Code))
+            {
+                return true;
+            }
+
+            AckError? error = result.Code == AckCode.AA ? null : new AckError("207", result.Reason ?? AckError.ApplicationInternalError.Text);
+            return await _connection.SendAckAsync(_writer, _header, result.Code, error, _encoding, _feed.PartnerName, _feed.FeedName, _size, Stopwatch.GetElapsedTime(_started).TotalMilliseconds, ct);
+        }
+    }
+
+    private readonly record struct EarlyAnswer(MllpHandlerResult? Result, bool RememberResult, bool Abort, bool CommitFailed = false);
 
     /// <summary>
     /// Consults the dedupe cache, then saves to the feed's store. A cache hit or a store duplicate answers the message here, so the
@@ -433,7 +568,7 @@ internal sealed class MllpConnection
             {
                 MllpTelemetry.StoreDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, StoreTags(feed, "failed"));
                 ServerLog.StoreFailed(_logger, ex, Id, feed.PartnerName, feed.FeedName, message.MessageType, message.ControlId);
-                return new EarlyAnswer(MllpHandlerResult.Reject("Message store unavailable"), false, false);
+                return new EarlyAnswer(MllpHandlerResult.Reject("Message store unavailable"), false, false, CommitFailed: true);
             }
 
             MllpTelemetry.StoreDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, StoreTags(feed, saved ? "saved" : "duplicate"));
@@ -481,7 +616,7 @@ internal sealed class MllpConnection
     }
 
     /// <returns>The handler's result, or <see langword="null"/> if a hard stop cancelled the wait.</returns>
-    private async Task<MllpHandlerResult?> DispatchAsync(MllpFeedSettings feed, IHl7Parser parser, Hl7Header header, string text, CancellationToken hardStop)
+    private async Task<MllpHandlerResult?> DispatchAsync(MllpFeedSettings feed, IHl7Parser parser, Hl7Header header, string text, IMllpDeferredAck? deferredAck, CancellationToken hardStop)
     {
         using var handlerCts = CancellationTokenSource.CreateLinkedTokenSource(hardStop);
         Task<MllpHandlerResult>? task = null;
@@ -496,9 +631,17 @@ internal sealed class MllpConnection
                 Feed = feed.FeedName,
                 ConnectionId = Id,
                 RemoteEndPoint = _remoteEndPoint,
+                DeferredAck = deferredAck,
             };
             task = _handler.HandleAsync(message, handlerCts.Token);
-            return await task.WaitAsync(feed.HandlerTimeout, hardStop) ?? MllpHandlerResult.Error(AckError.ApplicationInternalError.Text);
+            var result = await task.WaitAsync(feed.HandlerTimeout, hardStop) ?? MllpHandlerResult.Error(AckError.ApplicationInternalError.Text);
+            if (result.IsDeferred && deferredAck is null)
+            {
+                ServerLog.DeferNotAvailable(_logger, Id, feed.PartnerName, feed.FeedName, header.MessageType, header.ControlId);
+                return MllpHandlerResult.Error("Deferred acknowledgement is not available");
+            }
+
+            return result;
         }
         catch (TimeoutException)
         {
@@ -525,7 +668,7 @@ internal sealed class MllpConnection
         task?.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
     private async Task<bool> SendAckAsync(
-        MllpFrameWriter writer,
+        AckChannel writer,
         Hl7Header request,
         AckCode code,
         AckError? error,
@@ -538,7 +681,10 @@ internal sealed class MllpConnection
     {
         try
         {
-            await writer.WriteAsync(_acks.BuildBytes(request, code, encoding, error), hardStop);
+            if (!await writer.WriteAsync(_acks.BuildBytes(request, code, encoding, error), hardStop))
+            {
+                return false;
+            }
         }
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
         {
@@ -546,7 +692,15 @@ internal sealed class MllpConnection
         }
 
         MllpTelemetry.AcksSent.Add(1, new TagList { { MllpTelemetry.PartnerTag, partner }, { MllpTelemetry.FeedTag, feed }, { MllpTelemetry.AckCodeTag, code.ToString() } });
-        ServerLog.MessageHandled(_logger, Id, partner, feed, request.MessageType, request.ControlId, size, code, durationMs);
+        if (code is AckCode.CA or AckCode.CE or AckCode.CR)
+        {
+            ServerLog.CommitAnswered(_logger, Id, partner, feed, request.MessageType, request.ControlId, code);
+        }
+        else
+        {
+            ServerLog.MessageHandled(_logger, Id, partner, feed, request.MessageType, request.ControlId, size, code, durationMs);
+        }
+
         return true;
     }
 }

@@ -43,7 +43,13 @@ internal sealed class MllpTlsFailure : Exception
     }
 }
 
-internal readonly record struct AckExchange(AckCode Code, string RawAck, TimeSpan RoundTrip);
+internal readonly record struct AckExchange(AckCode Code, string RawAck, TimeSpan RoundTrip, AckCode? CommitCode = null);
+
+/// <summary>Which acknowledgements a sent message should get: a Release 2 transport ACK, an enhanced commit ACK, an enhanced application ACK. None set means one original-mode ACK.</summary>
+internal readonly record struct AckExpectation(bool Release2, bool Commit, bool Application)
+{
+    public static AckExpectation Original => default;
+}
 
 /// <summary>
 /// One connection to a partner. A semaphore around write-then-read keeps one message in flight, in call order.
@@ -87,7 +93,7 @@ internal sealed class MllpClientConnection : IAsyncDisposable
     /// <exception cref="MllpTransientException">Worth retrying.</exception>
     /// <exception cref="MllpProtocolFailure">The reply was not the ACK for this message.</exception>
     /// <exception cref="MllpTlsFailure">The TLS handshake failed.</exception>
-    public async Task<AckExchange> ExchangeAsync(byte[] payload, string controlId, CancellationToken ct)
+    public async Task<AckExchange> ExchangeAsync(byte[] payload, string controlId, AckExpectation expectation, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
@@ -105,20 +111,39 @@ internal sealed class MllpClientConnection : IAsyncDisposable
                 }
 
                 writing = false;
-                byte[]? frame;
-                using (var ackCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                byte[]? pending = null;
+                if (expectation.Release2)
                 {
-                    ackCts.CancelAfter(_settings.AckTimeout);
-                    frame = await _reader!.ReadFrameAsync(ackCts.Token);
+                    var transport = await ReadFrameAsync(ct);
+                    switch (transport)
+                    {
+                        case [MllpFraming.CommitAck]:
+                            break;
+                        case [MllpFraming.CommitNak]:
+                            throw new MllpTransientException("The partner answered with a transport-level NAK.");
+                        case { Length: 1 }:
+                            throw new MllpProtocolFailure("The partner's reply is not a Release 2 commit ACK or NAK.");
+                        default:
+                            pending = transport; // the partner refused at the HL7 level without a commit frame; that reply is the answer
+                            break;
+                    }
                 }
 
-                var roundTrip = Stopwatch.GetElapsedTime(started);
-                if (frame is null)
+                var first = Interpret(pending ?? await ReadFrameAsync(ct), controlId, Stopwatch.GetElapsedTime(started));
+                if (!expectation.Commit && !expectation.Application)
                 {
-                    throw new MllpTransientException("The partner closed the connection before sending an ACK.");
+                    return first; // original mode: one ACK
                 }
 
-                return Interpret(frame, controlId, roundTrip);
+                if (first.Code is AckCode.CA && expectation.Application)
+                {
+                    var second = Interpret(await ReadFrameAsync(ct), controlId, Stopwatch.GetElapsedTime(started));
+                    return second.Code is AckCode.AA or AckCode.AE or AckCode.AR
+                        ? second with { CommitCode = AckCode.CA }
+                        : throw new MllpProtocolFailure("The partner sent a second commit ACK where the application ACK was expected.");
+                }
+
+                return first with { RoundTrip = Stopwatch.GetElapsedTime(started), CommitCode = first.Code is AckCode.CA or AckCode.CE or AckCode.CR ? first.Code : null };
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -145,6 +170,15 @@ internal sealed class MllpClientConnection : IAsyncDisposable
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>Reads one frame within the ACK timeout. A closed connection is a transient failure.</summary>
+    private async Task<byte[]> ReadFrameAsync(CancellationToken ct)
+    {
+        using var ackCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ackCts.CancelAfter(_settings.AckTimeout);
+        return await _reader!.ReadFrameAsync(ackCts.Token)
+            ?? throw new MllpTransientException("The partner closed the connection before sending an ACK.");
     }
 
     public ValueTask DisposeAsync()

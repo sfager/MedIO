@@ -78,6 +78,12 @@ internal static partial class ServerLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Connection {ConnectionId}: {Partner}/{Feed} {MessageType} (MSH-10 {ControlId}), {Bytes} bytes, ACK {AckCode} in {DurationMs} ms")]
     public static partial void MessageHandled(ILogger logger, string connectionId, string partner, string feed, string messageType, string controlId, int bytes, AckCode ackCode, double durationMs);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connection {ConnectionId}: {Partner}/{Feed} {MessageType} (MSH-10 {ControlId}) commit ACK {AckCode}")]
+    public static partial void CommitAnswered(ILogger logger, string connectionId, string partner, string feed, string messageType, string controlId, AckCode ackCode);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Connection {ConnectionId}: handler for {Partner}/{Feed} {MessageType} (MSH-10 {ControlId}) deferred its ACK but the message did not ask for enhanced acknowledgements; answering AE")]
+    public static partial void DeferNotAvailable(ILogger logger, string connectionId, string partner, string feed, string messageType, string controlId);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Shutdown grace period ({Seconds} s) elapsed with {Count} connection(s) still busy; closing them")]
     public static partial void ShutdownForced(ILogger logger, double seconds, int count);
 }

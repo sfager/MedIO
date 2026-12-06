@@ -12,8 +12,10 @@ internal static class Hl7Samples
         string facility = "LABFAC",
         string patientId = "PAT-0001",
         string charset = "",
-        string? extraSegment = null) =>
-        $"MSH|{Enc}|{app}|{facility}|MEDIO|HOSP|20260101120000||{type}|{controlId}|P|2.5.1||||||{charset}\r"
+        string? extraSegment = null,
+        string accept = "",
+        string application = "") =>
+        $"MSH|{Enc}|{app}|{facility}|MEDIO|HOSP|20260101120000||{type}|{controlId}|P|2.5.1|||{accept}|{application}||{charset}\r"
         + $"PID|1||{patientId}^^^HOSP^MR||TESTPATIENT^SYNTHETIC\r"
         + (extraSegment is null ? string.Empty : extraSegment + "\r");
 }

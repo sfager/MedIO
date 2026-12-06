@@ -74,7 +74,7 @@ internal sealed class MllpClient : IMllpClient, IAsyncDisposable
             string reason;
             try
             {
-                var exchange = await connection.ExchangeAsync(prepared.Payload, prepared.ControlId, ct);
+                var exchange = await connection.ExchangeAsync(prepared.Payload, prepared.ControlId, prepared.Expectation, ct);
                 MllpTelemetry.AckDuration.Record(exchange.RoundTrip.TotalSeconds, tags);
                 if (exchange.Code is not (AckCode.AR or AckCode.CR))
                 {
@@ -142,7 +142,7 @@ internal sealed class MllpClient : IMllpClient, IAsyncDisposable
             { MllpTelemetry.AckCodeTag, exchange.Code.ToString() },
         });
         ClientLog.Acknowledged(_logger, _settings.PartnerName, _settings.FeedName, prepared.MessageType, prepared.ControlId, prepared.Payload.Length, exchange.Code, exchange.RoundTrip.TotalMilliseconds, attempts);
-        return new MllpAckResult(exchange.Code, exchange.RawAck, exchange.RoundTrip, attempts);
+        return new MllpAckResult(exchange.Code, exchange.RawAck, exchange.RoundTrip, attempts) { CommitCode = exchange.CommitCode };
     }
 
     private Prepared Prepare(string hl7)
@@ -188,10 +188,35 @@ internal sealed class MllpClient : IMllpClient, IAsyncDisposable
             PartitionKeyField.Pv119 => header.VisitNumber,
             _ => null,
         };
-        return new Prepared(payload, header.ControlId, header.MessageType, key);
+        return new Prepared(payload, header.ControlId, header.MessageType, key, Expect(header, hl7));
     }
 
-    private readonly record struct Prepared(byte[] Payload, string ControlId, string MessageType, string? PartitionKey);
+    private readonly record struct Prepared(byte[] Payload, string ControlId, string MessageType, string? PartitionKey, AckExpectation Expectation);
+
+    /// <summary>
+    /// What to wait for. Original mode (the default, and any message with MSH-15 and MSH-16 blank) is one ACK. Enhanced mode waits for the commit ACK when
+    /// MSH-15 is AL and the application ACK when MSH-16 is AL; the conditional values (SU, ER) are refused, because a sender cannot tell a missing ACK
+    /// from one the partner chose not to send.
+    /// </summary>
+    private AckExpectation Expect(Hl7Header header, string hl7)
+    {
+        var release2 = _settings.MllpRelease2;
+        if (_settings.AckMode != MllpAckMode.Enhanced || (header.AcceptAcknowledgmentType.Length == 0 && header.ApplicationAcknowledgmentType.Length == 0))
+        {
+            return new AckExpectation(release2, false, false);
+        }
+
+        if (header.AcceptAcknowledgmentType is not ("" or "NE" or "AL") || header.ApplicationAcknowledgmentType is not ("" or "NE" or "AL"))
+        {
+            throw new ArgumentException("Enhanced mode supports MSH-15 and MSH-16 values AL and NE only; SU and ER leave the sender unable to tell a missing ACK from a withheld one.", nameof(hl7));
+        }
+
+        var commit = header.AcceptAcknowledgmentType == "AL";
+        var application = header.ApplicationAcknowledgmentType == "AL";
+        return commit || application
+            ? new AckExpectation(release2, commit, application)
+            : throw new ArgumentException("MSH-15 and MSH-16 both ask for no acknowledgement, so there is nothing to wait for; set at least one to AL.", nameof(hl7));
+    }
 }
 
 /// <summary>Creates and caches one <see cref="MllpClient"/> per partner feed.</summary>

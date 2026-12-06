@@ -79,6 +79,20 @@ internal sealed class RawMllpClient : IAsyncDisposable
         }
     }
 
+    /// <summary>Reads one frame as it is, or returns <see langword="null"/> if nothing arrives in time or the connection closes.</summary>
+    public async Task<byte[]?> TryReadPayloadAsync(TimeSpan? wait = null)
+    {
+        using var cts = new CancellationTokenSource(wait ?? s_defaultWait);
+        try
+        {
+            return await _reader.ReadFrameAsync(cts.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Waits until the server closes the connection.</summary>
     public async Task<bool> WaitForCloseAsync(TimeSpan? wait = null)
     {

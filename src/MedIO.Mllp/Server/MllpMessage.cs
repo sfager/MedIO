@@ -29,6 +29,12 @@ public sealed record MllpMessage
     /// <summary>The sender's address.</summary>
     public EndPoint? RemoteEndPoint { get; init; }
 
+    /// <summary>
+    /// Sends the application ACK later, after the handler has returned <see cref="MllpHandlerResult.Defer"/>. It is only set when the feed
+    /// uses <see cref="Configuration.MllpAckMode.Enhanced"/> and the message asks for enhanced acknowledgements (MSH-15 or MSH-16 set); otherwise it is <see langword="null"/>.
+    /// </summary>
+    public IMllpDeferredAck? DeferredAck { get; init; }
+
     /// <summary>Describes the message without its body.</summary>
     public override string ToString() =>
         $"MllpMessage {{ Partner = {Partner}, Feed = {Feed}, MessageType = {Header.MessageType}, ControlId = {Header.ControlId}, Length = {Text.Length} }}";
@@ -37,10 +43,11 @@ public sealed record MllpMessage
 /// <summary>What the handler decided about a message; the library turns it into the ACK.</summary>
 public sealed class MllpHandlerResult
 {
-    private MllpHandlerResult(AckCode code, string? reason)
+    private MllpHandlerResult(AckCode code, string? reason, bool deferred = false)
     {
         Code = code;
         Reason = reason;
+        IsDeferred = deferred;
     }
 
     /// <summary>The ACK code the sender receives.</summary>
@@ -48,6 +55,9 @@ public sealed class MllpHandlerResult
 
     /// <summary>The reason sent to the sender in the ERR segment. It leaves the process, so it must not contain PHI.</summary>
     public string? Reason { get; }
+
+    /// <summary>The handler will send the application ACK itself later; see <see cref="Defer"/>. <see cref="Code"/> means nothing then.</summary>
+    public bool IsDeferred { get; }
 
     /// <summary>The message was handled: <c>AA</c>.</summary>
     public static MllpHandlerResult Accept() => new(AckCode.AA, null);
@@ -57,6 +67,13 @@ public sealed class MllpHandlerResult
 
     /// <summary>The message is refused for now: <c>AR</c>. Senders may retry. <paramref name="reason"/> must not contain PHI.</summary>
     public static MllpHandlerResult Reject(string reason) => new(AckCode.AR, Require(reason));
+
+    /// <summary>
+    /// The application ACK comes later, through <see cref="MllpMessage.DeferredAck"/>, for work that outlasts the request. The commit ACK still goes out now
+    /// and the connection keeps reading. Only valid when <see cref="MllpMessage.DeferredAck"/> is set; otherwise the message is answered <c>AE</c>.
+    /// A deferred ACK still pending when the connection closes is lost: the sender's retry is then treated as a duplicate or handled again.
+    /// </summary>
+    public static MllpHandlerResult Defer() => new(AckCode.AA, null, deferred: true);
 
     private static string Require(string reason)
     {
@@ -74,4 +91,17 @@ public interface IMllpMessageHandler
 {
     /// <summary>Handles one message. The ACK is written only after this returns, and the next frame is read only after that.</summary>
     Task<MllpHandlerResult> HandleAsync(MllpMessage message, CancellationToken ct);
+}
+
+/// <summary>Sends the application ACK for a message whose handler returned <see cref="MllpHandlerResult.Defer"/>.</summary>
+public interface IMllpDeferredAck
+{
+    /// <summary>
+    /// Sends the application ACK on the connection the message arrived on, honouring the message's MSH-16 (a condition the result does not meet sends nothing).
+    /// Only the first call has an effect.
+    /// </summary>
+    /// <param name="result">The outcome; <see cref="MllpHandlerResult.Defer"/> is not allowed. A reason must not contain PHI.</param>
+    /// <param name="ct">Cancels waiting to write.</param>
+    /// <returns><see langword="true"/> if the ACK was written or MSH-16 did not call for one; <see langword="false"/> if the connection has closed or an ACK was already sent.</returns>
+    ValueTask<bool> SendAsync(MllpHandlerResult result, CancellationToken ct);
 }

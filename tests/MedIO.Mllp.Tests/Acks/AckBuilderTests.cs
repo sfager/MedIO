@@ -178,12 +178,35 @@ public class AckBuilderTests
     }
 
     [Test]
-    [TestCase(AckCode.CA)]
+    public void Build_CommitAccept_HasCaAndNoError()
+    {
+        var ack = Builder().Build(Request(), AckCode.CA);
+
+        Assert.That(ack, Does.Contain("MSA|CA|CTRL-1").And.Not.Contain("ERR|"));
+    }
+
+    [Test]
     [TestCase(AckCode.CE)]
     [TestCase(AckCode.CR)]
-    public void Build_EnhancedModeCode_ThrowsUntilEnhancedModeExists(AckCode code)
+    public void Build_CommitErrorOrReject_HasTheCodeAndAnErrSegment(AckCode code)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => Builder().Build(Request(), code, AckError.ApplicationInternalError));
+        var ack = Builder().Build(Request(), code, AckError.ApplicationInternalError);
+
+        Assert.That(ack, Does.Contain($"MSA|{code}|CTRL-1").And.Contain("ERR|"));
+    }
+
+    [Test]
+    public void Build_CommitAcceptWithAnError_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => Builder().Build(Request(), AckCode.CA, AckError.ApplicationInternalError));
+    }
+
+    [Test]
+    [TestCase(AckCode.CE)]
+    [TestCase(AckCode.CR)]
+    public void Build_CommitErrorOrRejectWithoutAnError_Throws(AckCode code)
+    {
+        Assert.Throws<ArgumentException>(() => Builder().Build(Request(), code));
     }
 
     [Test]

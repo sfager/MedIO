@@ -12,6 +12,12 @@ internal static class MllpFraming
     /// <summary>Carriage return that must follow the end block immediately.</summary>
     public const byte CarriageReturn = 0x0D;
 
+    /// <summary>MLLP Release 2 commit acknowledgement: the payload of a frame that says the message was accepted at transport level (ACK, 0x06).</summary>
+    public const byte CommitAck = 0x06;
+
+    /// <summary>MLLP Release 2 commit negative acknowledgement: the payload of a frame that says the message was not accepted at transport level (NAK, 0x15).</summary>
+    public const byte CommitNak = 0x15;
+
     /// <summary>Default cap on a frame's payload: 1 MiB.</summary>
     public const int DefaultMaxMessageBytes = 1024 * 1024;
 }

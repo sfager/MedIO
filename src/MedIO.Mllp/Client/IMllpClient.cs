@@ -32,12 +32,15 @@ public interface IMllpClientFactory
 }
 
 /// <summary>An ACK for a sent message.</summary>
-/// <param name="Code">MSA-1.</param>
+/// <param name="Code">MSA-1 of the final ACK: the application ACK, or the commit ACK when that is all the message asked for.</param>
 /// <param name="RawAck">The ACK as received, decoded.</param>
 /// <param name="RoundTrip">Time from writing the message to reading the ACK, for the attempt that was answered.</param>
 /// <param name="Attempts">How many times the message was sent, including the first.</param>
 public sealed record MllpAckResult(AckCode Code, string RawAck, TimeSpan RoundTrip, int Attempts)
 {
+    /// <summary>The commit ACK (<c>CA</c>, <c>CE</c> or <c>CR</c>) that came before the application ACK, in enhanced mode; otherwise <see langword="null"/>.</summary>
+    public AckCode? CommitCode { get; init; }
+
     /// <summary>Describes the result without the ACK text.</summary>
     public override string ToString() => $"MllpAckResult {{ Code = {Code}, RoundTrip = {RoundTrip}, Attempts = {Attempts} }}";
 }

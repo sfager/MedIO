@@ -29,19 +29,20 @@ internal sealed class AckBuilder
     public string Build(Hl7Header request, AckCode code, AckError? error = null)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (code is not (AckCode.AA or AckCode.AE or AckCode.AR))
+        if (!Enum.IsDefined(code))
         {
             throw new ArgumentOutOfRangeException(nameof(code));
         }
 
-        if (code == AckCode.AA && error is not null)
+        var accepted = code is AckCode.AA or AckCode.CA;
+        if (accepted && error is not null)
         {
-            throw new ArgumentException("An accept ACK cannot carry an error.", nameof(error));
+            throw new ArgumentException("An accept acknowledgement cannot carry an error.", nameof(error));
         }
 
-        if (code != AckCode.AA && error is null)
+        if (!accepted && error is null)
         {
-            throw new ArgumentException("AE and AR acknowledgements need an error.", nameof(error));
+            throw new ArgumentException("Error and reject acknowledgements need an error.", nameof(error));
         }
 
         var sep = request.FieldSeparator;
