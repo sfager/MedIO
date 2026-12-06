@@ -47,21 +47,21 @@ Both directions are in scope, so two streams run side by side on the Phase 1 cor
 
 **2a — Server**
 
-- [ ] `MllpServer : BackgroundService` with listener, `MaxConnections`, idle read timeout
-- [ ] `MllpConnection` with `SslStream` (TLS, mTLS) and `AllowPlainTcp`
-- [ ] Feed routing by MSH-9, plus MSH-3/MSH-4 on shared ports, and per-feed ports; no match → `AR`
-- [ ] `IMllpMessageHandler` dispatch, `HandlerTimeout` → `AE`, exceptions → `AE`
-- [ ] Graceful shutdown with the 30-second drain
-- [ ] Metrics: messages received, ACKs by code, handler duration, active connections, framing errors
+- [x] `MllpServer : BackgroundService` with listener, `MaxConnections`, idle read timeout
+- [x] `MllpConnection` with `SslStream` (TLS, mTLS) and `AllowPlainTcp`
+- [x] Feed routing by MSH-9, plus MSH-3/MSH-4 on shared ports, and per-feed ports; no match → `AR`
+- [x] `IMllpMessageHandler` dispatch, `HandlerTimeout` → `AE`, exceptions → `AE`
+- [x] Graceful shutdown with the 30-second drain
+- [x] Metrics: messages received, ACKs by code, handler duration, active connections, framing errors
 
 **2b — Client**
 
-- [ ] `IMllpClientFactory.Get(partner, feed)` and `IMllpClient.SendAsync`
-- [ ] Lazy connect, TCP keepalive, TLS/mTLS
-- [ ] One message in flight per connection; MSA-2 correlation, close on mismatch
-- [ ] `Connections` 1–3 with partition-key routing (PID-3, PV1-19 or none)
-- [ ] Connect, send and ACK timeouts; retries with backoff and jitter on `AR`/`CR`/timeouts, none on `AE`
-- [ ] Metrics: messages sent, round-trip histogram, retries, reconnects
+- [x] `IMllpClientFactory.Get(partner, feed)` and `IMllpClient.SendAsync`
+- [x] Lazy connect, TCP keepalive, TLS/mTLS
+- [x] One message in flight per connection; MSA-2 correlation, close on mismatch
+- [x] `Connections` 1–3 with partition-key routing (PID-3, PV1-19 or none)
+- [x] Connect, send and ACK timeouts; retries with backoff and jitter on `AR`/`CR`/timeouts, none on `AE`
+- [x] Metrics: messages sent, round-trip histogram, retries, reconnects
 
 **Exit criteria:** integration tests on loopback pass for happy path, `AE`, handler timeout, ACK timeout, server restart with client reconnect, TLS and mTLS; partition routing keeps per-patient order across 3 connections.
 

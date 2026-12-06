@@ -17,7 +17,7 @@ internal sealed class TestPki : IDisposable
         var request = new CertificateRequest("CN=MedIO Test CA", _caKey, HashAlgorithmName.SHA256);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
-        Ca = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        Ca = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
     }
 
     public X509Certificate2 Ca { get; }
@@ -67,7 +67,7 @@ internal sealed class TestPki : IDisposable
         }
 
         var serial = RandomNumberGenerator.GetBytes(8);
-        using var signed = request.Create(Ca, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), serial);
+        using var signed = request.Create(Ca, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2), serial);
         using var withKey = signed.CopyWithPrivateKey(key);
         var cert = Reload(withKey);
         _issued.Add(cert);
