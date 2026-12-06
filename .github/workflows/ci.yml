@@ -1,0 +1,71 @@
+name: ci
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore MedIO.sln
+      - run: dotnet build MedIO.sln -c Release --no-restore
+      # Redis tests use Testcontainers (Docker is on the runner). SQL tests skip unless a connection string is supplied;
+      # LocalDB is Windows-only. Run them in a separate job with MEDIO_TEST_SQL_CONNECTION when a test database exists.
+      - run: dotnet test MedIO.sln -c Release --no-build --collect:"XPlat Code Coverage" --results-directory ./coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage/**/coverage.cobertura.xml
+
+  pack:
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      # Prerelease version: 0.x.y-ci.<run number>. v1.0 is cut from a tag in Phase 7.
+      - run: >
+          dotnet pack MedIO.sln -c Release
+          -p:VersionSuffix=ci.${{ github.run_number }}
+          -o ./nupkgs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nupkgs
+          path: nupkgs/*.nupkg
+
+  publish-prerelease:
+    needs: pack
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    environment: nuget-internal
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nupkgs
+          path: nupkgs
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # The internal feed URL and key are not decided yet. Set the repository variable NUGET_FEED_URL and the secret
+      # NUGET_FEED_API_KEY in the `nuget-internal` environment to turn this step on; until then it skips.
+      - name: Push to the internal feed
+        env:
+          FEED_URL: ${{ vars.NUGET_FEED_URL }}
+          FEED_KEY: ${{ secrets.NUGET_FEED_API_KEY }}
+        run: |
+          if [ -z "$FEED_URL" ]; then echo "NUGET_FEED_URL is not set; skipping publish."; exit 0; fi
+          dotnet nuget push "nupkgs/*.nupkg" --source "$FEED_URL" --api-key "$FEED_KEY" --skip-duplicate
